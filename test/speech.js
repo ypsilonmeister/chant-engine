@@ -64,7 +64,7 @@ const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
   e.setPack('0');
 }
 
-// 3. 可変長列挙: 様態は7〜8件、場所は9〜10件（列挙節は複数枠 repeat）、情景は9〜12件、いずれも重複なし
+// 3. 可変長列挙: 様態は8件、場所は10件（列挙節は複数枠 repeat）、情景は10〜13件。テスト池は小さいため上限クランプで全件になる、いずれも重複なし
 {
   let ok = true, counts = new Set();
   for (let i = 0; i < 60; i++) {

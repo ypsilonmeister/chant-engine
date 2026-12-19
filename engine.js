@@ -1,9 +1,10 @@
 /**
- * chant-engine v0.7.1
+ * chant-engine v0.8.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.8.0: 演説の抽選数を固定幅へ（様態8／場所10／情景10〜13）。池の拡大は作品側データ。
  * v0.7.1: 演説の列挙・情景の抽選数を原文の量へ（様態7〜8／場所9〜10／情景9〜12）。
  * v0.7.0: repeat を複数枠 unit に対応（枠ごとの配列指定可）。演説アダプタは列挙を1節に統合し後半（握り拳〜号令）を追加。
  * v0.6.0: 演説アダプタの構造を原典の型へ寄せた（様態の列挙／情景の畳みかけ／呼びかけ3段の問い）。エンジン本体の変更はない。
@@ -500,7 +501,7 @@
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.7.1' };
+  const ChantEngine = { createChantEngine, version: '0.8.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
