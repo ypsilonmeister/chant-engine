@@ -192,6 +192,12 @@
           for (const s of Object.keys(state.overrides)) {
             if (!locked.has(Number(s))) delete state.overrides[s];
           }
+          if (isMixed() && strategyOf() === 'mixed-markov' && config.markov !== false && locked.size > 0) {
+            const slotSet = new Set();
+            for (let s = 0; s < slotCount; s++) if (!locked.has(s)) slotSet.add(s);
+            rollWithAnchors(slotSet);
+            return;
+          }
           const chain = { theme: null };
           for (let s = 0; s < slotCount; s++) {
             if (locked.has(s)) { chain.theme = originOfSlot(s) || chain.theme; continue; }
