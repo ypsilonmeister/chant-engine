@@ -1,4 +1,4 @@
-// 演説アダプタ（v0.6.0: 様態の列挙／情景の畳みかけ／3段の問い）＋エンジン機能の検証。
+// 演説アダプタ（v0.7.0: 列挙は1つの流れ／情景の畳みかけ／3段の問い／後半つき）＋エンジン機能の検証。
 // 使い方: node test/speech.js
 const { createChantEngine } = require('../engine.js');
 const { speechConfig } = require('../adapters/speech.js');
@@ -39,56 +39,59 @@ function check(name, cond, detail) {
 
 const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
 
-// 1. 初期の型: 宣言・応答・締めが題材と帰結で組み立つ（節は7つ）
+// 1. 初期の型: 宣言・応答・締め・後半が題材と帰結で組み立つ（節は11）
 {
   const lines = e.getLines();
-  check('節は7つ', lines.length === 7, String(lines.length));
+  check('節は11', lines.length === 11, String(lines.length));
   check('宣言は題材で3行', Array.isArray(lines[0]) && lines[0][0] === '諸君 私は締切が好きだ' && lines[0][2] === '諸君 私は締切が大好きだ');
-  check('群衆の応答は題材の連呼', lines[5] === '（締切！ 締切！ 締切！）');
-  check('締めは帰結', lines[6] === 'よろしい ならば徹夜だ');
-  check('声: 群衆だけ crowd', e.getVoices()[5] === 'crowd' && e.getVoices()[0] === 'speaker' && e.unitVoice(6) === 'speaker');
+  check('群衆の応答は題材の連呼（『』）', lines[4] === '『締切！ 締切！ 締切！』');
+  check('締めは帰結', lines[5] === 'よろしい ならば徹夜だ');
+  check('声: 群衆だけ crowd', e.getVoices()[4] === 'crowd' && e.getVoices()[0] === 'speaker' && e.unitVoice(5) === 'speaker');
   check('fill が meta を展開', e.fill('私は{subject}が好きで、結末は{result}') === '私は締切が好きで、結末は徹夜');
+  check('後半: 大帰結の連呼', lines[7][0] === '大徹夜を！！' && lines[7][1] === '一心不乱の大徹夜を！！');
+  check('後半: 号令の最終行', lines[10][lines[10].length - 1] === 'さぁ諸君 地獄の徹夜を作るぞ');
+  check('列挙は1節に様態＋場所＋まとめ', Array.isArray(lines[1]) && lines[1][lines[1].length - 1] === 'この世で行われる ありとあらゆる締切が大好きだ' && lines[1].some((l) => l.includes('で　')));
 }
 
 // 2. 呼びかけ: 3段の問いが弱→強の順で並ぶ。asks のない題材は既定の問いを補う
 {
   const lines = e.getLines();
-  check('呼びかけは6行（宣言＋付き従う＋問いかけ＋3段）', Array.isArray(lines[4]) && lines[4].length === 6, lines[4] && String(lines[4].length));
-  check('3段の問いが asks の順で並ぶ', lines[4][3] === DATA[0].asks[0] && lines[4][4] === DATA[0].asks[1] && lines[4][5] === DATA[0].asks[2]);
+  check('呼びかけは6行（宣言＋付き従う＋問いかけ＋3段）', Array.isArray(lines[3]) && lines[3].length === 6, lines[3] && String(lines[3].length));
+  check('3段の問いが asks の順で並ぶ', lines[3][3] === DATA[0].asks[0] && lines[3][4] === DATA[0].asks[1] && lines[3][5] === DATA[0].asks[2]);
   e.setPack('1');
   const l2 = e.getLines();
-  check('asks なしは既定の3段を補う', l2[4].length === 6 && l2[4][3] === '更なる昼寝を望むか？' && l2[4][5] === '嵐のような二度寝を望むか？');
+  check('asks なしは既定の3段を補う', l2[3].length === 6 && l2[3][3] === '更なる昼寝を望むか？' && l2[3][5] === '嵐のような二度寝を望むか？');
   e.setPack('0');
 }
 
-// 3. 可変長列挙: 様態は4〜6件、場所は4〜7件、情景は3〜4件、いずれも重複なし
+// 3. 可変長列挙: 様態は5〜7件、場所は6〜9件（列挙節は複数枠 repeat）、情景は4〜6件、いずれも重複なし
 {
   let ok = true, counts = new Set();
   for (let i = 0; i < 60; i++) {
     e.rollUnit(1);
     const v = e.slotValues()[0];
     counts.add(v.length);
-    if (!Array.isArray(v) || v.length < 4 || v.length > 6 || new Set(v).size !== v.length) ok = false;
+    if (!Array.isArray(v) || v.length < 5 || v.length > 7 || new Set(v).size !== v.length) ok = false;
     if (!v.every((t) => DATA[0].kinds.includes(t))) ok = false;
   }
-  check('様態の列挙 4〜6件・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
+  check('様態の列挙 5〜7件・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
+  ok = true; counts = new Set();
+  for (let i = 0; i < 60; i++) {
+    e.rollUnit(1);
+    const v = e.slotValues()[1];
+    counts.add(v.length);
+    if (!Array.isArray(v) || v.length < 6 || v.length > 8 || new Set(v).size !== v.length) ok = false;
+  }
+  check('場所の列挙 6〜8件（候補8件が上限）・重複なし', ok, 'counts=' + [...counts].join(','));
   ok = true; counts = new Set();
   for (let i = 0; i < 60; i++) {
     e.rollUnit(2);
-    const v = e.slotValues()[1];
-    counts.add(v.length);
-    if (!Array.isArray(v) || v.length < 4 || v.length > 7 || new Set(v).size !== v.length) ok = false;
-  }
-  check('場所の列挙 4〜7件・重複なし', ok, 'counts=' + [...counts].join(','));
-  ok = true; counts = new Set();
-  for (let i = 0; i < 60; i++) {
-    e.rollUnit(3);
     const v = e.slotValues()[2];
     counts.add(v.length);
-    if (!Array.isArray(v) || v.length < 3 || v.length > 4 || new Set(v).size !== v.length) ok = false;
+    if (!Array.isArray(v) || v.length < 4 || v.length > 4 || new Set(v).size !== v.length) ok = false;
     if (!v.every((t) => DATA[0].scenes.includes(t))) ok = false;
   }
-  check('情景の畳みかけ 3〜4件・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
+  check('情景の畳みかけ 候補4件では4件（上限クランプ）・重複なし', ok, 'counts=' + [...counts].join(','));
 }
 
 // 4. 共有URLの往復で列挙が保たれる
@@ -106,17 +109,17 @@ const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
   e.setPack('1');
   const lines = e.getLines();
   check('切替後の宣言', lines[0][0] === '諸君 私は昼寝が好きだ');
-  check('切替後の応答', lines[5] === '（昼寝！ 昼寝！ 昼寝！）');
-  check('切替後の締め', lines[6] === 'よろしい ならば二度寝だ');
-  check('切替後の呼びかけ', lines[4][1] === '諸君 私に付き従う家族諸君');
+  check('切替後の応答', lines[4] === '『昼寝！ 昼寝！ 昼寝！』');
+  check('切替後の締め', lines[5] === 'よろしい ならば二度寝だ');
+  check('切替後の呼びかけ', lines[3][1] === '諸君 私に付き従う家族諸君');
 }
 
 // 6. Undo で列挙も戻る
 {
   e.setPack('0');
-  e.rollUnit(2);
+  e.rollUnit(1);
   const mid = JSON.stringify(e.slotValues()[1]);
-  e.rollUnit(2);
+  e.rollUnit(1);
   e.undo();
   check('Undo で列挙が戻る', JSON.stringify(e.slotValues()[1]) === mid);
 }
@@ -126,7 +129,7 @@ const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
   const OLD = [{ name: '旧題材', result: '旧帰結', fellows: '旧仲間', times: ['甲', '乙', '丙', '丁'], places: ['場所で'], scenes1: ['情景甲が好きだ'], scenes2: ['情景乙など心がおどる'], epithets: ['地獄のような'] }];
   const eo = createChantEngine(speechConfig(OLD, { rng: seeded(5) }));
   const lines = eo.getLines();
-  check('旧形式でも7節が立つ', lines.length === 7 && lines[6] === 'よろしい ならば旧帰結だ');
+  check('旧形式でも11節が立つ', lines.length === 11 && lines[5] === 'よろしい ならば旧帰結だ');
 }
 
 console.log(failures === 0 ? '\nALL PASS' : '\n' + failures + ' FAILURES');

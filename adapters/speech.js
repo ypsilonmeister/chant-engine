@@ -1,13 +1,16 @@
 /**
- * 演説ジェネレーター（3作目）用アダプタ。v0.6.0 で構造を原典の型へ寄せた。
+ * 演説ジェネレーター（3作目）用アダプタ。v0.7.0 で原文の構成に合わせた。
  * data.js の形式: 題材ごとのオブジェクト
- *   { name, result, fellows, kinds: [], places: [], scenes: [], epithets: [], asks: [] }
+ *   { name, result, fellows, kinds: [], places: [], scenes: [], epithets: [], asks: [],
+ *     endure, troops: [], remind: [], finale2: [] }
  * name=題材、result=締めの帰結、fellows=「私に付き従う○○諸君」の○○、
- * asks=呼びかけの3段の問い（弱→強→最強の順に3件）。
- * 節の型: 宣言／様態の列挙（可変長）／場所の列挙（可変長）／情景の畳みかけ（可変長）／
- *         呼びかけ（宣言＋3段の問い）／群衆の応答／締め。
- * 題材・帰結・問いはパック meta に載せ、全節で使い回す（エンジンの fill / getPack 経由）。
- * 旧形式（times / scenes1 / scenes2、asks なし）も正規化して受け付ける。
+ * asks=呼びかけの3段の問い（弱→強→最強）。endure=後半「堪え続けてきた」行（全文）、
+ * troops=精鋭紹介の3行、remind=「連中に〜を思い出させよう」の〜（2件）、
+ * finale2=最後の号令の3行（最終行はアダプタが付ける）。
+ * 節の型（全11節）: 宣言／列挙（様態＋場所を1つの流れで）／情景の畳みかけ／呼びかけ／
+ *   群衆の応答／締め／握り拳と堪え続けた件／大帰結の連呼／精鋭紹介／思い出させよう／号令。
+ * 題材・帰結・後半の文はパック meta に載せる（エンジンの fill / getPack 経由）。
+ * 旧形式（times / scenes1 / scenes2、後半なし）も正規化して受け付ける。
  */
 (function (global) {
   'use strict';
@@ -20,7 +23,15 @@
       '情け容赦のない' + row.name + 'を望むか？',
       '嵐のような' + row.result + 'を望むか？',
     ];
-    return { kinds, scenes, asks };
+    const endure = row.endure || ('だがこの日々の底で 長いこと堪え続けてきた我々に ただの' + row.name + 'ではもはや足りない！！');
+    const troops = row.troops || [
+      '我らはわずかに数人の集まりに過ぎない',
+      'だが諸君は一騎当千の古強者だと私は信仰している',
+      'ならば我らは諸君と私で 大きな軍集団となる',
+    ];
+    const remind = row.remind || ['恐怖の味', '軍靴の音'];
+    const finale2 = row.finale2 || ['諸君と共に戦場へ征く', '目標 目の前の戦場 全員へ伝達', '作戦 状況を開始せよ 征くぞ諸君'];
+    return { kinds, scenes, asks, endure, troops, remind, finale2 };
   }
 
   function speechConfig(DATA, overrides) {
@@ -29,19 +40,26 @@
       return {
         id: String(k),
         name: row.name,
-        meta: { subject: row.name, result: row.result, fellows: row.fellows, asks: n.asks },
+        meta: {
+          subject: row.name, result: row.result, fellows: row.fellows, asks: n.asks,
+          endure: n.endure, troops: n.troops, remind: n.remind, finale2: n.finale2,
+        },
         slots: [n.kinds, row.places, n.scenes, row.epithets],
       };
     });
 
     const units = [
       { slots: [] }, // 0 宣言（固定文）
-      { slots: [0], repeat: { min: 4, max: 6 } }, // 1 様態の列挙
-      { slots: [1], repeat: { min: 4, max: 7 } }, // 2 場所の列挙
-      { slots: [2], repeat: { min: 3, max: 4 } }, // 3 情景の畳みかけ
-      { slots: [3] }, // 4 呼びかけ（形容＋3段の問い）
-      { slots: [], voice: 'crowd' }, // 5 群衆の応答
-      { slots: [] }, // 6 締め（固定文）
+      { slots: [0, 1], repeat: [{ min: 5, max: 7 }, { min: 6, max: 9 }] }, // 1 列挙（様態＋場所・1つの流れ）
+      { slots: [2], repeat: { min: 4, max: 6 } }, // 2 情景の畳みかけ
+      { slots: [3] }, // 3 呼びかけ（形容＋3段の問い）
+      { slots: [], voice: 'crowd' }, // 4 群衆の応答
+      { slots: [] }, // 5 締め（固定文）
+      { slots: [] }, // 6 握り拳／堪え続けてきた件
+      { slots: [] }, // 7 大帰結の連呼
+      { slots: [] }, // 8 精鋭紹介
+      { slots: [] }, // 9 思い出させよう
+      { slots: [] }, // 10 号令
     ];
 
     const config = {
@@ -59,14 +77,23 @@
         const kinds = Array.isArray(values[0]) ? values[0] : [values[0]];
         const places = Array.isArray(values[1]) ? values[1] : [values[1]];
         const scenes = Array.isArray(values[2]) ? values[2] : [values[2]];
+        const placePairs = [];
+        for (let i = 0; i < places.length; i += 2) placePairs.push(places.slice(i, i + 2).join('　'));
         return [
           ['諸君 私は' + S + 'が好きだ', '諸君 私は' + S + 'が好きだ', '諸君 私は' + S + 'が大好きだ'],
-          kinds.map((t) => t + 'が好きだ').join('　'),
-          [places.join('　'), 'この世で行われる ありとあらゆる' + S + 'が大好きだ'],
+          kinds.map((t) => t + 'が好きだ').concat(placePairs, ['この世で行われる ありとあらゆる' + S + 'が大好きだ']),
           scenes.map((s) => String(s)),
           ['諸君 私は' + S + 'を ' + values[3] + S + 'を望んでいる', '諸君 私に付き従う' + F + '諸君', '君たちは一体 何を望んでいる？'].concat(asks),
-          '（' + S + '！ ' + S + '！ ' + S + '！）',
+          '『' + S + '！ ' + S + '！ ' + S + '！』',
           'よろしい ならば' + R + 'だ',
+          ['我々は渾身の力をこめて 今まさに振り下ろさんとする握り拳だ', pack.meta.endure],
+          ['大' + R + 'を！！', '一心不乱の大' + R + 'を！！'],
+          pack.meta.troops.slice(),
+          ['我々を忘却の彼方へと追いやり 眠りこけている連中を叩き起こそう',
+            '髪の毛をつかんで引きずり降ろし 眼を開けさせ思い出させよう']
+            .concat((pack.meta.remind || []).map((r) => '連中に' + r + 'を思い出させよう'))
+            .concat(['天と地のはざまには 奴らの哲学では思いもよらない事があることを思い出させよう']),
+          pack.meta.finale2.concat(['さぁ諸君 地獄の' + R + 'を作るぞ']),
         ];
       },
       formatCopy(lines) {

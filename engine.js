@@ -1,9 +1,10 @@
 /**
- * chant-engine v0.6.0
+ * chant-engine v0.7.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.7.0: repeat を複数枠 unit に対応（枠ごとの配列指定可）。演説アダプタは列挙を1節に統合し後半（握り拳〜号令）を追加。
  * v0.6.0: 演説アダプタの構造を原典の型へ寄せた（様態の列挙／情景の畳みかけ／呼びかけ3段の問い）。エンジン本体の変更はない。
  * v0.5.0: 可変長列挙（unit.repeat）／パック meta の変数展開（api.fill）／行の声（unit.voice, api.getVoices）を追加。
  */
@@ -24,13 +25,18 @@
     const mixedPackId = config.mixedPackId || null; // 混合モードを表す仮想パックID
     const candidateKey = config.candidateKey || ((c) => (typeof c === 'string' ? c : JSON.stringify(c)));
 
-    // 可変長列挙: unit が { slots: [s], repeat: { min, max } } のとき、その枠は複数候補を保持する
+    // 可変長列挙: unit が { slots: [s], repeat: { min, max } } のとき、その枠は複数候補を保持する。
+    // v0.7.0: 複数枠の unit にも対応。repeat を枠と同順の配列で渡すと枠ごとに範囲を指定できる。
     const repeatBySlot = {};
     units.forEach((u) => {
-      if (u && u.repeat && u.slots && u.slots.length === 1) {
-        const min = Math.max(1, u.repeat.min || 2);
-        const max = Math.max(min, u.repeat.max || min);
-        repeatBySlot[u.slots[0]] = { min, max };
+      if (u && u.repeat && u.slots && u.slots.length >= 1) {
+        u.slots.forEach((slot, i) => {
+          const spec = Array.isArray(u.repeat) ? (u.repeat[i] || u.repeat[0]) : u.repeat;
+          if (!spec) return;
+          const min = Math.max(1, spec.min || 2);
+          const max = Math.max(min, spec.max || min);
+          repeatBySlot[slot] = { min, max };
+        });
       }
     });
     const isRepeat = (slot) => !!repeatBySlot[slot];
@@ -493,7 +499,7 @@
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.6.0' };
+  const ChantEngine = { createChantEngine, version: '0.7.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
