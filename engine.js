@@ -1,9 +1,10 @@
 /**
- * chant-engine v0.8.0
+ * chant-engine v0.8.1
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.8.1: repeat の再抽選は現在の組を半分だけ除外する（補集合への往復を防ぐ）。
  * v0.8.0: 演説の抽選数を固定幅へ（様態8／場所10／情景10〜13）。池の拡大は作品側データ。
  * v0.7.1: 演説の列挙・情景の抽選数を原文の量へ（様態7〜8／場所9〜10／情景9〜12）。
  * v0.7.0: repeat を複数枠 unit に対応（枠ごとの配列指定可）。演説アダプタは列挙を1節に統合し後半（握り拳〜号令）を追加。
@@ -157,8 +158,16 @@
       let count = rep.min + Math.floor(rng() * (rep.max - rep.min + 1));
       count = Math.max(1, Math.min(count, L));
       const current = new Set((state.multi && state.multi[slot]) || []);
+      // 現在の組は半分だけ除外する（全部除外すると池が抽選数の2倍のときに
+      // 補集合へ往復するだけになり、生成の幅が消えるため。v0.8.1）
+      const curArr = [...current];
+      const exclude = new Set();
+      const exCount = Math.floor(curArr.length / 2);
+      while (exclude.size < exCount && curArr.length > 0) {
+        exclude.add(curArr.splice(Math.floor(rng() * curArr.length), 1)[0]);
+      }
       const avail = [];
-      for (let i = 0; i < L; i++) if (!current.has(i)) avail.push(i);
+      for (let i = 0; i < L; i++) if (!exclude.has(i)) avail.push(i);
       const chosen = [];
       while (chosen.length < count && avail.length > 0) {
         chosen.push(avail.splice(Math.floor(rng() * avail.length), 1)[0]);
@@ -501,7 +510,7 @@
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.8.0' };
+  const ChantEngine = { createChantEngine, version: '0.8.1' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
