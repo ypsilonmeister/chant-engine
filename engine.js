@@ -296,13 +296,13 @@
         return true;
       },
 
-      rollAll() {
+      rollAll(opts) {
         const free = units.map((_, ui) => ui).filter((ui) => !state.locks[ui] && unitSlots(ui).length > 0);
         const special = units.map((_, ui) => ui).filter((ui) => !state.locks[ui] && typeof units[ui].reroll === 'function');
         if (free.length === 0 && special.length === 0) return false;
         let chosen = free;
         let chosenSpecial = special;
-        if (rollPolicy === 'subset') {
+        if (rollPolicy === 'subset' && !(opts && opts.full)) {
           chosen = free.filter(() => rng() < 0.5);
           chosenSpecial = special.filter(() => rng() < 0.5);
           if (chosen.length === 0 && chosenSpecial.length === 0) {

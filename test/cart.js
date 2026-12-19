@@ -138,5 +138,23 @@ function check(name, cond, detail) {
     e2.decodeShare(share) && e2.getState().basePackId === '3' && JSON.stringify(e2.getLines()) === JSON.stringify(engine.getLines()), share.slice(0, 50) + '…');
 }
 
+// 7. 闇鍋の全引き直し（rollAll({full:true}）: 初期状態（全枠が素パックの先頭候補）から全枠が離れる
+{
+  const engine = createChantEngine(cartConfig(DATA, { rng: seeded(41) }));
+  engine.setPack('yaminabe');
+  const before = engine.getState().picks.map((p) => p.pack + ':' + p.index).join(',');
+  engine.rollAll({ full: true });
+  const after = engine.getState().picks;
+  const beforeArr = before.split(',');
+  // 第2節（枠1・2）は pick:'one' のため片方だけ変わるのが仕様。他の全枠は変わること
+  check('闇鍋フルロール: 全枠が初期候補から変わる（第2節は片枠のみ）',
+    after.every((p, s) => s === 1 || s === 2 || (p.pack + ':' + p.index) !== beforeArr[s])
+      && (after[1].pack + ':' + after[1].index !== beforeArr[1] || after[2].pack + ':' + after[2].index !== beforeArr[2]),
+    after.map((p) => p.pack + ':' + p.index).join(','));
+  const lines1 = JSON.stringify(engine.getLines());
+  engine.rollAll({ full: true });
+  check('闇鍋フルロール: 2回目も全行が変わる', JSON.stringify(engine.getLines()) !== lines1);
+}
+
 console.log(failures ? `\nFAILED: ${failures}` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
