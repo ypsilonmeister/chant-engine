@@ -122,5 +122,37 @@ function check(name, cond, detail) {
   check('共有URLの往復', e2.decodeShare(share) && e2.slotValues().join('|') === engine.slotValues().join('|'), share.slice(0, 60) + '…');
 }
 
+// 5. テーマ切替（reroll方式）: 固定枠の値は保たれ、未固定枠は新しいテーマから引かれる
+{
+  const engine = createChantEngine(kurohitsugiConfig(THEME_PACKS, SLOT_META, { rng: seeded(11) }));
+  engine.setPack('work');
+  const lockedWord = engine.slotValues()[3];
+  engine.setLock(3, true);
+  engine.setPack('cooking');
+  const vals = engine.slotValues();
+  check('テーマ切替: 固定枠の語が保たれる', vals[3] === lockedWord, vals[3]);
+  let badPool = 0;
+  for (let s = 0; s < 10; s++) {
+    if (s === 3) continue;
+    if (!THEME_PACKS['cooking'].words[s].includes(vals[s])) badPool++;
+  }
+  check('テーマ切替: 未固定枠は新テーマのプールから引かれる', badPool === 0, badPool ? `bad=${badPool}` : '');
+}
+
+// 6. 手動編集（override）: プールに無い語も置け、固定にはならず、再抽選で消える
+{
+  const engine = createChantEngine(kurohitsugiConfig(THEME_PACKS, SLOT_META, { rng: seeded(13) }));
+  engine.setPack('work');
+  engine.setOverride(2, '手書きの語');
+  check('override: 値が反映される', engine.slotValues()[2] === '手書きの語');
+  check('override: 固定にはならない', engine.isLocked(2) === false);
+  engine.rollUnit(2);
+  check('override: 再抽選で消えてプールの語になる', THEME_PACKS['work'].words[2].includes(engine.slotValues()[2]));
+  // setSlotValues: 共有URL復元（プール外の語は override として保持）
+  const words = THEME_PACKS['cat'].words.map((w) => w[0]);
+  words[5] = 'プール外の語';
+  check('setSlotValues: 復元できる', engine.setSlotValues('cat', words) && engine.slotValues()[5] === 'プール外の語' && engine.slotValues()[0] === words[0]);
+}
+
 console.log(failures ? `\nFAILED: ${failures}` : '\nALL PASS');
 process.exit(failures ? 1 : 0);

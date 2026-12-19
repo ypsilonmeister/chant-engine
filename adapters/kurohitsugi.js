@@ -27,6 +27,7 @@
       markov: true,
       chaos: 35,
       avoidReuse: true,
+      onPackSwitch: 'reroll', // テーマ切替: 固定枠は保ち、未固定枠を引き直す
       rollPolicy: 'all',
       editLevel: 'slot',
       historyLimit: 50,

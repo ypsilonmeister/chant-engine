@@ -1,5 +1,5 @@
 /**
- * chant-engine v0.1.0
+ * chant-engine v0.2.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
@@ -37,6 +37,7 @@
       picks: null,
       locks: Array(units.length).fill(false),
       edits: {},
+      overrides: {}, // 枠単位の生値上書き（プールに無い語も可。固定にはならない）
     };
     state.picks = initialPicks(state.packId);
 
@@ -60,6 +61,7 @@
           if (state.edits[ui] !== undefined && u.slots && u.slots.length === 1) values[u.slots[0]] = state.edits[ui];
         });
       }
+      for (const s of Object.keys(state.overrides)) values[Number(s)] = state.overrides[s];
       return values;
     }
 
@@ -83,10 +85,11 @@
     }
 
     function usedKeys(exceptSlot) {
+      const applied = slotValues();
       const keys = new Set();
       for (let s = 0; s < slotCount; s++) {
         if (s === exceptSlot) continue;
-        keys.add(candidateKey(slotValue(s)));
+        keys.add(candidateKey(applied[s]));
       }
       return keys;
     }
@@ -96,8 +99,16 @@
       return ids[Math.floor(rng() * ids.length)];
     }
 
+    function originOfSlot(s) {
+      if (state.overrides[s] !== undefined && config.inferOrigin) {
+        return config.inferOrigin(s, slotValues()[s], packs) || null;
+      }
+      return state.picks[s].pack;
+    }
+
     // 1枠分の抽選。chain は mixed-markov 用の { theme } 保持オブジェクト。
     function rollSlot(slot, chain) {
+      delete state.overrides[slot];
       const current = state.picks[slot];
       const exclude = avoidReuse ? usedKeys(slot) : null;
       const strat = strategyOf();
@@ -151,6 +162,7 @@
         if (rng() < Math.pow(stayProb, Math.max(1, best.d))) origin = best.theme;
         else origin = randomPack(best.theme);
         const exclude = avoidReuse ? usedKeys(s) : null;
+        delete state.overrides[s];
         state.picks[s] = { pack: origin, index: pickIndex(origin, s, state.picks[s], exclude) };
         determined.set(s, origin);
       }
@@ -172,10 +184,50 @@
       setPack(packId) {
         if (!isMixedId(packId) && !packById[packId]) throw new Error('unknown pack: ' + packId);
         pushHistory();
+        if (config.onPackSwitch === 'reroll' && state.picks) {
+          // 固定した枠の値は保ち、未固定の枠だけ新しいパックから引き直す（黒棺の現行挙動）
+          const locked = lockedSlotSet();
+          state.packId = packId;
+          state.edits = {};
+          for (const s of Object.keys(state.overrides)) {
+            if (!locked.has(Number(s))) delete state.overrides[s];
+          }
+          const chain = { theme: null };
+          for (let s = 0; s < slotCount; s++) {
+            if (locked.has(s)) { chain.theme = originOfSlot(s) || chain.theme; continue; }
+            rollSlot(s, chain);
+          }
+          return;
+        }
         state.packId = packId;
         state.picks = initialPicks(packId);
         state.locks = Array(units.length).fill(false);
         state.edits = {};
+        state.overrides = {};
+      },
+
+      pushHistory,
+      setOption(key, value) { config[key] = value; },
+      setOverride(slot, value) { state.overrides[slot] = value; },
+      clearOverride(slot) { delete state.overrides[slot]; },
+      originOf: (s) => originOfSlot(s),
+
+      // 語の並びから状態を復元する（共有URLの復元など、作品側の形式に合わせるための口）
+      setSlotValues(packId, values, origins) {
+        if (!isMixedId(packId) && !packById[packId]) return false;
+        state.packId = packId;
+        state.locks = Array(units.length).fill(false);
+        state.edits = {};
+        state.overrides = {};
+        state.picks = values.map((v, s) => {
+          let origin = (origins && origins[s]) || null;
+          if (!origin && isMixedId(packId) && config.inferOrigin) origin = config.inferOrigin(s, v, packs);
+          if (!origin || !packById[origin]) origin = isMixedId(packId) ? (config.defaultOriginPack || packs[0].id) : packId;
+          const idx = poolOf(origin, s).indexOf(v);
+          if (idx < 0) { state.overrides[s] = v; return { pack: origin, index: 0 }; }
+          return { pack: origin, index: idx };
+        });
+        return true;
       },
 
       toggleLock(ui) {
@@ -204,6 +256,17 @@
         pushHistory();
         delete state.edits[ui];
         const chain = { theme: null };
+        if (strategyOf() === 'mixed-markov') {
+          // 最も近い確定枠（前後どちらでも）のテーマから連鎖させる（黒棺の現行挙動）
+          const target = unitSlots(ui)[0];
+          for (let d = 1; d < slotCount && !chain.theme; d++) {
+            for (const j of [target - d, target + d]) {
+              if (j < 0 || j >= slotCount) continue;
+              const t = originOfSlot(j);
+              if (t) { chain.theme = t; break; }
+            }
+          }
+        }
         unitSlots(ui).forEach((s) => rollSlot(s, chain));
         return true;
       },
@@ -227,9 +290,8 @@
           rollWithAnchors(slotSet);
         } else {
           const chain = { theme: null };
-          const lockedOrigins = locked;
           for (let s = 0; s < slotCount; s++) {
-            if (lockedOrigins.has(s)) { chain.theme = state.picks[s].pack; continue; }
+            if (locked.has(s)) { chain.theme = originOfSlot(s) || chain.theme; continue; }
             if (slotSet.has(s)) rollSlot(s, chain);
           }
         }
@@ -242,6 +304,7 @@
         state.picks = initialPicks(state.packId);
         state.locks = Array(units.length).fill(false);
         state.edits = {};
+        state.overrides = {};
       },
 
       undo() {
@@ -295,13 +358,14 @@
         state.picks = picks;
         state.locks = Array(units.length).fill(false);
         state.edits = {};
+        state.overrides = {};
         return true;
       },
     };
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.1.0' };
+  const ChantEngine = { createChantEngine, version: '0.2.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
