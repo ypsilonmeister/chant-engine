@@ -1,5 +1,5 @@
 /**
- * 演説ジェネレーター（3作目）用アダプタ。v0.7.0 で原文の構成に合わせた。
+ * 演説ジェネレーター（3作目）用アダプタ。v0.7.1 で原文の構成と量に合わせた。
  * data.js の形式: 題材ごとのオブジェクト
  *   { name, result, fellows, kinds: [], places: [], scenes: [], epithets: [], asks: [],
  *     endure, troops: [], remind: [], finale2: [] }
@@ -50,8 +50,8 @@
 
     const units = [
       { slots: [] }, // 0 宣言（固定文）
-      { slots: [0, 1], repeat: [{ min: 5, max: 7 }, { min: 6, max: 9 }] }, // 1 列挙（様態＋場所・1つの流れ）
-      { slots: [2], repeat: { min: 4, max: 6 } }, // 2 情景の畳みかけ
+      { slots: [0, 1], repeat: [{ min: 7, max: 8 }, { min: 9, max: 10 }] }, // 1 列挙（様態＋場所・1つの流れ）
+      { slots: [2], repeat: { min: 9, max: 12 } }, // 2 情景の畳みかけ
       { slots: [3] }, // 3 呼びかけ（形容＋3段の問い）
       { slots: [], voice: 'crowd' }, // 4 群衆の応答
       { slots: [] }, // 5 締め（固定文）

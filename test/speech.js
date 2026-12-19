@@ -64,25 +64,25 @@ const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
   e.setPack('0');
 }
 
-// 3. 可変長列挙: 様態は5〜7件、場所は6〜9件（列挙節は複数枠 repeat）、情景は4〜6件、いずれも重複なし
+// 3. 可変長列挙: 様態は7〜8件、場所は9〜10件（列挙節は複数枠 repeat）、情景は9〜12件、いずれも重複なし
 {
   let ok = true, counts = new Set();
   for (let i = 0; i < 60; i++) {
     e.rollUnit(1);
     const v = e.slotValues()[0];
     counts.add(v.length);
-    if (!Array.isArray(v) || v.length < 5 || v.length > 7 || new Set(v).size !== v.length) ok = false;
+    if (!Array.isArray(v) || v.length < 7 || v.length > 7 || new Set(v).size !== v.length) ok = false;
     if (!v.every((t) => DATA[0].kinds.includes(t))) ok = false;
   }
-  check('様態の列挙 5〜7件・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
+  check('様態の列挙 候補7件では7件（上限クランプ）・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
   ok = true; counts = new Set();
   for (let i = 0; i < 60; i++) {
     e.rollUnit(1);
     const v = e.slotValues()[1];
     counts.add(v.length);
-    if (!Array.isArray(v) || v.length < 6 || v.length > 8 || new Set(v).size !== v.length) ok = false;
+    if (!Array.isArray(v) || v.length < 8 || v.length > 8 || new Set(v).size !== v.length) ok = false;
   }
-  check('場所の列挙 6〜8件（候補8件が上限）・重複なし', ok, 'counts=' + [...counts].join(','));
+  check('場所の列挙 候補8件では8件（上限クランプ）・重複なし', ok, 'counts=' + [...counts].join(','));
   ok = true; counts = new Set();
   for (let i = 0; i < 60; i++) {
     e.rollUnit(2);
