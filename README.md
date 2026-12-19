@@ -42,3 +42,7 @@ node test/parity.js <黒棺 data.js のパス>
 - Phase 2（完了）: 黒棺本体のエンジンへの載せ替え（submodule 導入、公開ページで動作確認済み）
 - Phase 3（完了）: 聖買戦争の載せ替え（submodule 導入、共有URLを獲得、公開ページで動作確認済み）
 - Phase 4（完了）: 聖買戦争へ店横断混合「闇鍋」を移植（v0.4.0 の素パック保持を利用）
+- 3作目（試作中）: 演説ジェネレーターのために v0.5.0 で可変長列挙（unit.repeat）／
+  パック meta の変数展開（api.fill）／行の声（unit.voice）を追加。アダプタは
+  `adapters/speech.js`、検証は `test/speech.js`。黒棺 parity と聖買 cart の
+  既存テストは全て通り続けている

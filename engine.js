@@ -1,9 +1,10 @@
 /**
- * chant-engine v0.2.0
+ * chant-engine v0.5.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.5.0: 可変長列挙（unit.repeat）／パック meta の変数展開（api.fill）／行の声（unit.voice, api.getVoices）を追加。
  */
 (function (global) {
   'use strict';
@@ -22,6 +23,17 @@
     const mixedPackId = config.mixedPackId || null; // 混合モードを表す仮想パックID
     const candidateKey = config.candidateKey || ((c) => (typeof c === 'string' ? c : JSON.stringify(c)));
 
+    // 可変長列挙: unit が { slots: [s], repeat: { min, max } } のとき、その枠は複数候補を保持する
+    const repeatBySlot = {};
+    units.forEach((u) => {
+      if (u && u.repeat && u.slots && u.slots.length === 1) {
+        const min = Math.max(1, u.repeat.min || 2);
+        const max = Math.max(min, u.repeat.max || min);
+        repeatBySlot[u.slots[0]] = { min, max };
+      }
+    });
+    const isRepeat = (slot) => !!repeatBySlot[slot];
+
     const isMixed = () => mixedPackId && state.packId === mixedPackId;
     const strategyOf = () => (isMixed() ? (config.mixedStrategy || 'mixed-markov') : 'single');
 
@@ -32,15 +44,30 @@
     }
     function isMixedId(id) { return mixedPackId && id === mixedPackId; }
 
+    // 可変長列挙の初期状態: 各 repeat 枠に先頭 min 件を持たせる
+    function initialMulti(packId, picks) {
+      const multi = {};
+      for (const s of Object.keys(repeatBySlot)) {
+        const slot = Number(s);
+        const origin = (picks && picks[slot] && picks[slot].pack) || (isMixedId(packId) ? config.defaultOriginPack : packId);
+        const len = packById[origin] ? packById[origin].slots[slot].length : 0;
+        const count = Math.max(1, Math.min(repeatBySlot[slot].min, len || 1));
+        multi[slot] = Array.from({ length: count }, (_, i) => i);
+      }
+      return multi;
+    }
+
     let state = {
       packId: config.initialPack || packs[0].id,
       basePackId: null, // 混合モード時に文型が参照する素のパック
       picks: null,
+      multi: {}, // 可変長列挙（repeat 枠）の候補 index 配列: { slot: [index...] }
       locks: Array(units.length).fill(false),
       edits: {},
       overrides: {}, // 枠単位の生値上書き（プールに無い語も可。固定にはならない）
     };
     state.picks = initialPicks(state.packId);
+    state.multi = initialMulti(state.packId, state.picks);
 
     const history = [];
     function snapshot() { return JSON.stringify(state); }
@@ -52,6 +79,10 @@
     function poolOf(packId, slot) { return packById[packId].slots[slot]; }
     function slotValue(slot) {
       const pick = state.picks[slot];
+      if (isRepeat(slot)) {
+        const idxs = (state.multi && state.multi[slot]) || [pick.index];
+        return idxs.map((i) => poolOf(pick.pack, slot)[i]);
+      }
       return poolOf(pick.pack, slot)[pick.index];
     }
     function slotValues() {
@@ -107,8 +138,36 @@
       return state.picks[s].pack;
     }
 
+    // 可変長列挙の抽選: min〜max 件を重複なく選び直す（可能な限り現在の組を避ける）
+    function rollRepeat(slot) {
+      delete state.overrides[slot];
+      const rep = repeatBySlot[slot];
+      const origin = isMixed() ? (state.basePackId || config.defaultOriginPack || state.packId) : state.packId;
+      const pool = poolOf(origin, slot);
+      const L = pool.length;
+      let count = rep.min + Math.floor(rng() * (rep.max - rep.min + 1));
+      count = Math.max(1, Math.min(count, L));
+      const current = new Set((state.multi && state.multi[slot]) || []);
+      const avail = [];
+      for (let i = 0; i < L; i++) if (!current.has(i)) avail.push(i);
+      const chosen = [];
+      while (chosen.length < count && avail.length > 0) {
+        chosen.push(avail.splice(Math.floor(rng() * avail.length), 1)[0]);
+      }
+      if (chosen.length < count) { // 候補が少なく現在の組と重なる場合のみ、重複しない範囲で補う
+        const rest = [...current].filter((i) => !chosen.includes(i));
+        while (chosen.length < count && rest.length > 0) {
+          chosen.push(rest.splice(Math.floor(rng() * rest.length), 1)[0]);
+        }
+      }
+      chosen.sort((a, b) => a - b); // 列挙の並びは候補の定義順に保つ
+      state.picks[slot] = { pack: origin, index: chosen[0] };
+      state.multi[slot] = chosen;
+    }
+
     // 1枠分の抽選。chain は mixed-markov 用の { theme } 保持オブジェクト。
     function rollSlot(slot, chain) {
+      if (isRepeat(slot)) { rollRepeat(slot); return; }
       delete state.overrides[slot];
       const current = state.picks[slot];
       const exclude = avoidReuse ? usedKeys(slot) : null;
@@ -154,6 +213,7 @@
         return da - db || a - b;
       });
       for (const s of pending) {
+        if (isRepeat(s)) { rollRepeat(s); determined.set(s, state.picks[s].pack); continue; }
         let best = null;
         for (const [j, t] of determined) {
           const d = Math.abs(j - s);
@@ -215,6 +275,7 @@
         }
         state.packId = packId;
         state.picks = initialPicks(packId);
+        state.multi = initialMulti(packId, state.picks);
         state.locks = Array(units.length).fill(false);
         state.edits = {};
         state.overrides = {};
@@ -234,10 +295,17 @@
         state.locks = Array(units.length).fill(false);
         state.edits = {};
         state.overrides = {};
+        state.multi = {};
         state.picks = values.map((v, s) => {
           let origin = (origins && origins[s]) || null;
           if (!origin && isMixedId(packId) && config.inferOrigin) origin = config.inferOrigin(s, v, packs);
           if (!origin || !packById[origin]) origin = isMixedId(packId) ? (config.defaultOriginPack || packs[0].id) : packId;
+          if (Array.isArray(v) && isRepeat(s)) {
+            const idxs = v.map((item) => poolOf(origin, s).indexOf(item));
+            if (idxs.some((i) => i < 0)) { state.overrides[s] = v; state.multi[s] = [0]; return { pack: origin, index: 0 }; }
+            state.multi[s] = idxs;
+            return { pack: origin, index: idxs[0] };
+          }
           const idx = poolOf(origin, s).indexOf(v);
           if (idx < 0) { state.overrides[s] = v; return { pack: origin, index: 0 }; }
           return { pack: origin, index: idx };
@@ -337,6 +405,7 @@
       reset() {
         pushHistory();
         state.picks = initialPicks(state.packId);
+        state.multi = initialMulti(state.packId, state.picks);
         state.locks = Array(units.length).fill(false);
         state.edits = {};
         state.overrides = {};
@@ -367,7 +436,11 @@
 
       // 共有URL用: 状態を文字列へ符号化／復元（形式 v1）
       encodeShare() {
-        const picks = state.picks.map((p) => (p.pack === state.packId ? String(p.index) : p.pack + ':' + p.index)).join(',');
+        const picks = state.picks.map((p, s) => {
+          // repeat 枠は index を '+' でつないで表す（例: 1+3+4、由来つきは pack:1+3+4）
+          const body = isRepeat(s) ? ((state.multi && state.multi[s]) || [p.index]).join('+') : String(p.index);
+          return p.pack === state.packId ? body : p.pack + ':' + body;
+        }).join(',');
         const idPart = isMixed() && state.basePackId ? state.packId + '~' + state.basePackId : state.packId;
         return 'v1.' + encodeURIComponent(idPart) + '.' + picks;
       },
@@ -378,31 +451,48 @@
         if (!isMixedId(packId) && !packById[packId]) return false;
         const parts = m[2].split(',');
         if (parts.length !== slotCount) return false;
-        const picks = parts.map((part) => {
+        const multi = {};
+        const picks = parts.map((part, s) => {
           const [a, b] = part.split(':');
-          if (b === undefined) return { pack: isMixedId(packId) ? config.defaultOriginPack : packId, index: parseInt(a, 10) };
-          return { pack: a, index: parseInt(b, 10) };
+          const pack = b === undefined ? (isMixedId(packId) ? config.defaultOriginPack : packId) : a;
+          const body = b === undefined ? a : b;
+          const idxs = body.split('+').map((x) => parseInt(x, 10));
+          if (isRepeat(s)) { multi[s] = idxs; return { pack, index: idxs[0] }; }
+          if (idxs.length !== 1) return { pack, index: NaN };
+          return { pack, index: idxs[0] };
         });
-        if (picks.some((p) => !packById[p.pack] || !(p.index >= 0 && p.index < poolOf(p.pack, 0).length))) {
-          // 枠ごとにプール長が違うため、厳密チェックは枠位置で行う
-          for (let s = 0; s < slotCount; s++) {
-            if (!packById[picks[s].pack] || !(picks[s].index >= 0 && picks[s].index < poolOf(picks[s].pack, s).length)) return false;
-          }
+        // 枠ごとにプール長が違うため、厳密チェックは枠位置で行う
+        for (let s = 0; s < slotCount; s++) {
+          if (!packById[picks[s].pack]) return false;
+          const idxs = isRepeat(s) ? (multi[s] || []) : [picks[s].index];
+          if (idxs.length === 0 || idxs.some((i) => !(i >= 0 && i < poolOf(picks[s].pack, s).length))) return false;
         }
         pushHistory();
         state.packId = packId;
         state.basePackId = isMixedId(packId) ? (basePart && packById[basePart] ? basePart : (config.defaultOriginPack || null)) : null;
         state.picks = picks;
+        state.multi = multi;
         state.locks = Array(units.length).fill(false);
         state.edits = {};
         state.overrides = {};
         return true;
       },
+
+      // パック meta の変数展開: '{subject}' などを現在のパック（混合時は素のパック）の meta / name / id で置換する
+      fill(text) {
+        const pack = api.getPack();
+        if (!pack) return String(text);
+        const vars = Object.assign({ name: pack.name, id: pack.id }, pack.meta || {});
+        return String(text).replace(/\{(\w+)\}/g, (m2, k) => (vars[k] !== undefined ? String(vars[k]) : m2));
+      },
+      // 行ごとの声（unit.voice。未指定は 'speaker'）: 群衆の応答など、別の声として出す行の判別用
+      unitVoice: (ui) => (units[ui] && units[ui].voice) || 'speaker',
+      getVoices: () => units.map((u, ui) => api.unitVoice(ui)),
     };
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.4.0' };
+  const ChantEngine = { createChantEngine, version: '0.5.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
