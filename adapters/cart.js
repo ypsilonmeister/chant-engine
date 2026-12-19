@@ -39,6 +39,9 @@
     const config = {
       packs,
       units,
+      mixedPackId: 'yaminabe', // 全店混合（文型の店名は素の店＝直前に選んでいた店を使う）
+      defaultOriginPack: '0',
+      mixedStrategy: 'mixed-uniform',
       rollPolicy: 'subset',
       editLevel: 'line',
       avoidReuse: false,

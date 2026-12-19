@@ -122,5 +122,21 @@ function check(name, cond, detail) {
     st.picks.every((p) => p.index === 0) && st.locks.every((l) => !l) && Object.keys(st.edits).length === 0);
 }
 
+// 6. 闇鍋（全店混合）: 由来が複数店に散り、文型の店名は素の店のまま、共有URLで素も復元される
+{
+  const engine = createChantEngine(cartConfig(DATA, { rng: seeded(31) }));
+  engine.setPack('3'); // 素はトップバリュ
+  engine.setPack('yaminabe');
+  engine.rollAll();
+  const st = engine.getState();
+  const origins = new Set(st.picks.map((p) => p.pack));
+  check('闇鍋: 由来が複数店に散る', origins.size >= 2, [...origins].join(','));
+  check('闇鍋: 文型の店名は素の店（トップバリュ）', engine.getLines()[0][1] === '体はトップバリュで出来ている', engine.getLines()[0][1]);
+  const share = engine.encodeShare();
+  const e2 = createChantEngine(cartConfig(DATA, { rng: seeded(32) }));
+  check('闇鍋: 共有URLで由来と素の店が復元される',
+    e2.decodeShare(share) && e2.getState().basePackId === '3' && JSON.stringify(e2.getLines()) === JSON.stringify(engine.getLines()), share.slice(0, 50) + '…');
+}
+
 console.log(failures ? `\nFAILED: ${failures}` : '\nALL PASS');
 process.exit(failures ? 1 : 0);

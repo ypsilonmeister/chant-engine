@@ -34,6 +34,7 @@
 
     let state = {
       packId: config.initialPack || packs[0].id,
+      basePackId: null, // 混合モード時に文型が参照する素のパック
       picks: null,
       locks: Array(units.length).fill(false),
       edits: {},
@@ -177,13 +178,20 @@
 
     const api = {
       getState: () => JSON.parse(snapshot()),
-      getPack: () => packById[state.packId] || null,
+      getPack: () => (isMixed() && state.basePackId ? packById[state.basePackId] : packById[state.packId]) || null,
+      isMixed: () => isMixed(),
       slotValue, slotValues,
       historyLength: () => history.length,
 
       setPack(packId) {
         if (!isMixedId(packId) && !packById[packId]) throw new Error('unknown pack: ' + packId);
         pushHistory();
+        if (isMixedId(packId)) {
+          // 混合へ入るときは、直前の実パックを文型の素として保持する
+          state.basePackId = isMixed() ? state.basePackId : (state.packId || config.defaultOriginPack);
+        } else {
+          state.basePackId = null;
+        }
         if (config.onPackSwitch === 'reroll' && state.picks) {
           // 固定した枠の値は保ち、未固定の枠だけ新しいパックから引き直す（黒棺の現行挙動）
           const locked = lockedSlotSet();
@@ -222,6 +230,7 @@
       setSlotValues(packId, values, origins) {
         if (!isMixedId(packId) && !packById[packId]) return false;
         state.packId = packId;
+        state.basePackId = isMixedId(packId) ? (state.basePackId || config.defaultOriginPack || null) : null;
         state.locks = Array(units.length).fill(false);
         state.edits = {};
         state.overrides = {};
@@ -342,7 +351,7 @@
 
       getLines() {
         const values = slotValues();
-        const pack = packById[state.packId] || { id: state.packId, name: state.packId, meta: {}, slots: [] };
+        const pack = api.getPack() || { id: state.packId, name: state.packId, meta: {}, slots: [] };
         let lines = config.template(pack, values, { state: api.getState(), candidateKey });
         if (editLevel === 'line') {
           lines = lines.map((line, ui) => (state.edits[ui] !== undefined ? state.edits[ui] : line));
@@ -359,12 +368,13 @@
       // 共有URL用: 状態を文字列へ符号化／復元（形式 v1）
       encodeShare() {
         const picks = state.picks.map((p) => (p.pack === state.packId ? String(p.index) : p.pack + ':' + p.index)).join(',');
-        return 'v1.' + encodeURIComponent(state.packId) + '.' + picks;
+        const idPart = isMixed() && state.basePackId ? state.packId + '~' + state.basePackId : state.packId;
+        return 'v1.' + encodeURIComponent(idPart) + '.' + picks;
       },
       decodeShare(str) {
         const m = /^v1\.([^.]+)\.(.+)$/.exec(str || '');
         if (!m) return false;
-        const packId = decodeURIComponent(m[1]);
+        const [packId, basePart] = decodeURIComponent(m[1]).split('~');
         if (!isMixedId(packId) && !packById[packId]) return false;
         const parts = m[2].split(',');
         if (parts.length !== slotCount) return false;
@@ -381,6 +391,7 @@
         }
         pushHistory();
         state.packId = packId;
+        state.basePackId = isMixedId(packId) ? (basePart && packById[basePart] ? basePart : (config.defaultOriginPack || null)) : null;
         state.picks = picks;
         state.locks = Array(units.length).fill(false);
         state.edits = {};
@@ -391,7 +402,7 @@
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.3.0' };
+  const ChantEngine = { createChantEngine, version: '0.4.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
