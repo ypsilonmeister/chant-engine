@@ -1,0 +1,307 @@
+/**
+ * chant-engine v0.1.0
+ * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
+ * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
+ * ブラウザでは window.ChantEngine、Node では module.exports として使う。
+ * 設計: ENGINE.md
+ */
+(function (global) {
+  'use strict';
+
+  function createChantEngine(config) {
+    const packs = config.packs; // [{ id, name, meta, slots: [[候補...], ...] }]
+    const packById = {};
+    packs.forEach((p) => { packById[p.id] = p; });
+    const slotCount = packs[0].slots.length;
+    const units = config.units || packs[0].slots.map((_, i) => ({ slots: [i] }));
+    const rng = config.rng || Math.random;
+    const rollPolicy = config.rollPolicy || 'all';
+    const avoidReuse = !!config.avoidReuse;
+    const historyLimit = config.historyLimit || 50;
+    const editLevel = config.editLevel || 'slot'; // 'slot' | 'line'
+    const mixedPackId = config.mixedPackId || null; // 混合モードを表す仮想パックID
+    const candidateKey = config.candidateKey || ((c) => (typeof c === 'string' ? c : JSON.stringify(c)));
+
+    const isMixed = () => mixedPackId && state.packId === mixedPackId;
+    const strategyOf = () => (isMixed() ? (config.mixedStrategy || 'mixed-markov') : 'single');
+
+    function initialPicks(packId) {
+      if (config.initialPicks) return config.initialPicks(packId, packs);
+      const origin = isMixedId(packId) ? config.defaultOriginPack : packId;
+      return Array.from({ length: slotCount }, () => ({ pack: origin, index: 0 }));
+    }
+    function isMixedId(id) { return mixedPackId && id === mixedPackId; }
+
+    let state = {
+      packId: config.initialPack || packs[0].id,
+      picks: null,
+      locks: Array(units.length).fill(false),
+      edits: {},
+    };
+    state.picks = initialPicks(state.packId);
+
+    const history = [];
+    function snapshot() { return JSON.stringify(state); }
+    function pushHistory() {
+      history.push(snapshot());
+      if (history.length > historyLimit) history.shift();
+    }
+
+    function poolOf(packId, slot) { return packById[packId].slots[slot]; }
+    function slotValue(slot) {
+      const pick = state.picks[slot];
+      return poolOf(pick.pack, slot)[pick.index];
+    }
+    function slotValues() {
+      const values = [];
+      for (let s = 0; s < slotCount; s++) values.push(slotValue(s));
+      if (editLevel === 'slot') {
+        units.forEach((u, ui) => {
+          if (state.edits[ui] !== undefined && u.slots && u.slots.length === 1) values[u.slots[0]] = state.edits[ui];
+        });
+      }
+      return values;
+    }
+
+    // 現在候補を厳密に除いた等確率抽選。excludeKeys にある候補キーも除く。
+    function pickIndex(packId, slot, current, excludeKeys) {
+      const pool = poolOf(packId, slot);
+      let candidates = [];
+      for (let i = 0; i < pool.length; i++) {
+        if (packId === current.pack && i === current.index) continue;
+        if (excludeKeys && excludeKeys.has(candidateKey(pool[i]))) continue;
+        candidates.push(i);
+      }
+      if (candidates.length === 0) { // 除外しすぎた場合は「現在以外」まで緩める
+        for (let i = 0; i < pool.length; i++) {
+          if (packId === current.pack && i === current.index) continue;
+          candidates.push(i);
+        }
+      }
+      if (candidates.length === 0) return current.index; // 候補が1つしかない
+      return candidates[Math.floor(rng() * candidates.length)];
+    }
+
+    function usedKeys(exceptSlot) {
+      const keys = new Set();
+      for (let s = 0; s < slotCount; s++) {
+        if (s === exceptSlot) continue;
+        keys.add(candidateKey(slotValue(s)));
+      }
+      return keys;
+    }
+
+    function randomPack(except) {
+      const ids = packs.map((p) => p.id).filter((id) => id !== except);
+      return ids[Math.floor(rng() * ids.length)];
+    }
+
+    // 1枠分の抽選。chain は mixed-markov 用の { theme } 保持オブジェクト。
+    function rollSlot(slot, chain) {
+      const current = state.picks[slot];
+      const exclude = avoidReuse ? usedKeys(slot) : null;
+      const strat = strategyOf();
+      if (strat === 'single') {
+        state.picks[slot] = { pack: state.packId, index: pickIndex(state.packId, slot, current, exclude) };
+        return;
+      }
+      if (strat === 'mixed-uniform') {
+        const origin = packs[Math.floor(rng() * packs.length)].id;
+        state.picks[slot] = { pack: origin, index: pickIndex(origin, slot, current, exclude) };
+        return;
+      }
+      // mixed-markov: 前の枠のパックに stayProb で留まる
+      const stayProb = 1 - (config.chaos == null ? 35 : config.chaos) / 100;
+      let origin;
+      if (config.markov === false || !chain || !chain.theme) {
+        origin = packs[Math.floor(rng() * packs.length)].id;
+      } else if (rng() < stayProb) {
+        origin = chain.theme;
+      } else {
+        origin = randomPack(chain.theme);
+      }
+      state.picks[slot] = { pack: origin, index: pickIndex(origin, slot, current, exclude) };
+      if (chain) chain.theme = origin;
+    }
+
+    // ロック・アンカー方式（mixed-markov 専用）: 固定枠の由来を種に、距離順に連鎖を伸ばす。
+    function rollWithAnchors(slotSet) {
+      const stayProb = 1 - (config.chaos == null ? 35 : config.chaos) / 100;
+      const determined = new Map();
+      const lockedSlots = new Set();
+      units.forEach((u, ui) => { if (state.locks[ui]) (u.slots || []).forEach((s) => lockedSlots.add(s)); });
+      const applied = slotValues(); // 編集で上書きされた値も含む現在値
+      lockedSlots.forEach((s) => {
+        let origin = state.picks[s].pack;
+        if (isMixedId(state.packId) && config.inferOrigin) origin = config.inferOrigin(s, applied[s], packs) || origin;
+        determined.set(s, origin);
+      });
+      const pending = [...slotSet].sort((a, b) => {
+        const da = Math.min(...[...determined.keys()].map((k) => Math.abs(k - a)));
+        const db = Math.min(...[...determined.keys()].map((k) => Math.abs(k - b)));
+        return da - db || a - b;
+      });
+      for (const s of pending) {
+        let best = null;
+        for (const [j, t] of determined) {
+          const d = Math.abs(j - s);
+          if (!best || d < best.d || (d === best.d && j < best.j)) best = { theme: t, d, j };
+        }
+        let origin;
+        if (rng() < Math.pow(stayProb, Math.max(1, best.d))) origin = best.theme;
+        else origin = randomPack(best.theme);
+        const exclude = avoidReuse ? usedKeys(s) : null;
+        state.picks[s] = { pack: origin, index: pickIndex(origin, s, state.picks[s], exclude) };
+        determined.set(s, origin);
+      }
+    }
+
+    function unitSlots(ui) { return (units[ui] && units[ui].slots) || []; }
+    function lockedSlotSet() {
+      const set = new Set();
+      units.forEach((u, ui) => { if (state.locks[ui]) unitSlots(ui).forEach((s) => set.add(s)); });
+      return set;
+    }
+
+    const api = {
+      getState: () => JSON.parse(snapshot()),
+      getPack: () => packById[state.packId] || null,
+      slotValue, slotValues,
+      historyLength: () => history.length,
+
+      setPack(packId) {
+        if (!isMixedId(packId) && !packById[packId]) throw new Error('unknown pack: ' + packId);
+        pushHistory();
+        state.packId = packId;
+        state.picks = initialPicks(packId);
+        state.locks = Array(units.length).fill(false);
+        state.edits = {};
+      },
+
+      toggleLock(ui) {
+        pushHistory();
+        state.locks[ui] = !state.locks[ui];
+        return state.locks[ui];
+      },
+      setLock(ui, v) { state.locks[ui] = !!v; },
+      unlockAll() {
+        if (state.locks.some(Boolean)) pushHistory();
+        state.locks = Array(units.length).fill(false);
+      },
+      isLocked: (ui) => !!state.locks[ui],
+
+      setEdit(ui, value) {
+        pushHistory();
+        state.edits[ui] = value;
+        state.locks[ui] = true; // 編集した unit は固定になる（両作品の現行挙動）
+      },
+      clearEdit(ui) { delete state.edits[ui]; },
+
+      rollUnit(ui) {
+        if (state.locks[ui]) return false;
+        const unit = units[ui];
+        if (unit && typeof unit.reroll === 'function') { pushHistory(); unit.reroll(api); return true; }
+        pushHistory();
+        delete state.edits[ui];
+        const chain = { theme: null };
+        unitSlots(ui).forEach((s) => rollSlot(s, chain));
+        return true;
+      },
+
+      rollAll() {
+        const free = units.map((_, ui) => ui).filter((ui) => !state.locks[ui] && unitSlots(ui).length > 0);
+        const special = units.map((_, ui) => ui).filter((ui) => !state.locks[ui] && typeof units[ui].reroll === 'function');
+        if (free.length === 0 && special.length === 0) return false;
+        let chosen = free;
+        if (rollPolicy === 'subset' && free.length > 0) {
+          chosen = free.filter(() => rng() < 0.5);
+          if (chosen.length === 0) chosen = [free[Math.floor(rng() * free.length)]];
+        }
+        pushHistory();
+        chosen.forEach((ui) => { delete state.edits[ui]; });
+        const slotSet = new Set();
+        chosen.forEach((ui) => unitSlots(ui).forEach((s) => slotSet.add(s)));
+        const locked = lockedSlotSet();
+        // アンカー方式: mixed-markov かつ固定枠が1つ以上あるとき
+        if (strategyOf() === 'mixed-markov' && config.markov !== false && locked.size > 0 && isMixed()) {
+          rollWithAnchors(slotSet);
+        } else {
+          const chain = { theme: null };
+          const lockedOrigins = locked;
+          for (let s = 0; s < slotCount; s++) {
+            if (lockedOrigins.has(s)) { chain.theme = state.picks[s].pack; continue; }
+            if (slotSet.has(s)) rollSlot(s, chain);
+          }
+        }
+        special.forEach((ui) => units[ui].reroll(api));
+        return true;
+      },
+
+      reset() {
+        pushHistory();
+        state.picks = initialPicks(state.packId);
+        state.locks = Array(units.length).fill(false);
+        state.edits = {};
+      },
+
+      undo() {
+        const prev = history.pop();
+        if (!prev) return false;
+        state = JSON.parse(prev);
+        return true;
+      },
+
+      getLines() {
+        const values = slotValues();
+        const pack = packById[state.packId] || { id: state.packId, name: state.packId, meta: {}, slots: [] };
+        let lines = config.template(pack, values, { state: api.getState(), candidateKey });
+        if (editLevel === 'line') {
+          lines = lines.map((line, ui) => (state.edits[ui] !== undefined ? state.edits[ui] : line));
+        }
+        return lines;
+      },
+
+      getCopyText() {
+        const lines = api.getLines();
+        if (config.formatCopy) return config.formatCopy(lines, api.getPack(), api.getState());
+        return lines.map((l) => (Array.isArray(l) ? l.join('\n') : String(l))).join('\n');
+      },
+
+      // 共有URL用: 状態を文字列へ符号化／復元（形式 v1）
+      encodeShare() {
+        const picks = state.picks.map((p) => (p.pack === state.packId ? String(p.index) : p.pack + ':' + p.index)).join(',');
+        return 'v1.' + encodeURIComponent(state.packId) + '.' + picks;
+      },
+      decodeShare(str) {
+        const m = /^v1\.([^.]+)\.(.+)$/.exec(str || '');
+        if (!m) return false;
+        const packId = decodeURIComponent(m[1]);
+        if (!isMixedId(packId) && !packById[packId]) return false;
+        const parts = m[2].split(',');
+        if (parts.length !== slotCount) return false;
+        const picks = parts.map((part) => {
+          const [a, b] = part.split(':');
+          if (b === undefined) return { pack: isMixedId(packId) ? config.defaultOriginPack : packId, index: parseInt(a, 10) };
+          return { pack: a, index: parseInt(b, 10) };
+        });
+        if (picks.some((p) => !packById[p.pack] || !(p.index >= 0 && p.index < poolOf(p.pack, 0).length))) {
+          // 枠ごとにプール長が違うため、厳密チェックは枠位置で行う
+          for (let s = 0; s < slotCount; s++) {
+            if (!packById[picks[s].pack] || !(picks[s].index >= 0 && picks[s].index < poolOf(picks[s].pack, s).length)) return false;
+          }
+        }
+        pushHistory();
+        state.packId = packId;
+        state.picks = picks;
+        state.locks = Array(units.length).fill(false);
+        state.edits = {};
+        return true;
+      },
+    };
+    return api;
+  }
+
+  const ChantEngine = { createChantEngine, version: '0.1.0' };
+  if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
+  global.ChantEngine = ChantEngine;
+})(typeof window !== 'undefined' ? window : globalThis);
