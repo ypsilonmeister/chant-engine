@@ -254,6 +254,10 @@
         state.locks[ui] = true; // 編集した unit は固定になる（両作品の現行挙動）
       },
       clearEdit(ui) { delete state.edits[ui]; },
+      // 特殊 unit の reroll コールバック用（履歴・固定を伴わない編集の読み書き）
+      peekEdit: (ui) => state.edits[ui],
+      putEdit(ui, value) { state.edits[ui] = value; },
+      deleteEdit(ui) { delete state.edits[ui]; },
 
       rollUnit(ui) {
         if (state.locks[ui]) return false;
@@ -261,6 +265,12 @@
         if (unit && typeof unit.reroll === 'function') { pushHistory(); unit.reroll(api); return true; }
         pushHistory();
         delete state.edits[ui];
+        if (units[ui].pick === 'one' && unitSlots(ui).length > 1) {
+          // unit 内の枠から1つだけを選んで引き直す（聖買の第2節など）
+          const slots = unitSlots(ui);
+          rollSlot(slots[Math.floor(rng() * slots.length)], { theme: null });
+          return true;
+        }
         const chain = { theme: null };
         if (strategyOf() === 'mixed-markov') {
           // 最も近い確定枠（前後どちらでも）のテーマから連鎖させる（黒棺の現行挙動）
@@ -282,14 +292,24 @@
         const special = units.map((_, ui) => ui).filter((ui) => !state.locks[ui] && typeof units[ui].reroll === 'function');
         if (free.length === 0 && special.length === 0) return false;
         let chosen = free;
-        if (rollPolicy === 'subset' && free.length > 0) {
+        let chosenSpecial = special;
+        if (rollPolicy === 'subset') {
           chosen = free.filter(() => rng() < 0.5);
-          if (chosen.length === 0) chosen = [free[Math.floor(rng() * free.length)]];
+          chosenSpecial = special.filter(() => rng() < 0.5);
+          if (chosen.length === 0 && chosenSpecial.length === 0) {
+            const pool = free.concat(special);
+            const one = pool[Math.floor(rng() * pool.length)];
+            if (special.includes(one)) chosenSpecial = [one]; else chosen = [one];
+          }
         }
         pushHistory();
         chosen.forEach((ui) => { delete state.edits[ui]; });
         const slotSet = new Set();
-        chosen.forEach((ui) => unitSlots(ui).forEach((s) => slotSet.add(s)));
+        chosen.forEach((ui) => {
+          const slots = unitSlots(ui);
+          if (units[ui].pick === 'one' && slots.length > 1) slotSet.add(slots[Math.floor(rng() * slots.length)]);
+          else slots.forEach((s) => slotSet.add(s));
+        });
         const locked = lockedSlotSet();
         // アンカー方式: mixed-markov かつ固定枠が1つ以上あるとき
         if (strategyOf() === 'mixed-markov' && config.markov !== false && locked.size > 0 && isMixed()) {
@@ -301,7 +321,7 @@
             if (slotSet.has(s)) rollSlot(s, chain);
           }
         }
-        special.forEach((ui) => units[ui].reroll(api));
+        chosenSpecial.forEach((ui) => units[ui].reroll(api));
         return true;
       },
 
@@ -371,7 +391,7 @@
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.2.0' };
+  const ChantEngine = { createChantEngine, version: '0.3.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
