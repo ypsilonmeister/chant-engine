@@ -1,4 +1,4 @@
-// 演説アダプタ＋エンジン v0.5.0 新機能（repeat列挙 / meta変数 / 声）の検証。
+// 演説アダプタ（v0.6.0: 様態の列挙／情景の畳みかけ／3段の問い）＋エンジン機能の検証。
 // 使い方: node test/speech.js
 const { createChantEngine } = require('../engine.js');
 const { speechConfig } = require('../adapters/speech.js');
@@ -6,18 +6,17 @@ const { speechConfig } = require('../adapters/speech.js');
 const DATA = [
   {
     name: '締切', result: '徹夜', fellows: '同僚',
-    times: ['月曜の朝', '金曜の夜', '月末', '年度末', '入稿前夜'],
-    places: ['会議室で', 'チャットで', 'メールの件名で', 'カレンダーの赤い枠で', '共有フォルダで', '電話口で'],
-    scenes1: ['案件が朝には至急になっているのが好きだ', '赤い期限バッジが並ぶ光景が好きだ'],
-    scenes2: ['未読の受信箱を飛ばす瞬間など心がおどる', '最終版が改2になっていく様など感動すら覚える'],
+    kinds: ['差し込み案件', '前倒しの納期', '仕様変更', '進捗確認', '深夜の差し戻し', '会議での蒸し返し', '同時多発の締切'],
+    places: ['会議室で', 'チャットで', 'メールの件名で', 'カレンダーの赤い枠で', '共有フォルダで', '電話口で', '廊下で', '夢の中で'],
+    scenes: ['案件が朝には至急になっているのが好きだ', '赤い期限バッジが並ぶ光景が好きだ', '未読の受信箱を飛ばす瞬間など心がおどる', '最終版が改2になっていく様など感動すら覚える'],
     epithets: ['地獄のような', '逃げ場のない'],
+    asks: ['更なる締切を望むか？', '情け容赦のない締切を望むか？', '嵐のような徹夜を望むか？'],
   },
   {
     name: '昼寝', result: '二度寝', fellows: '家族',
-    times: ['休日の午後', '雨の日', '食後'],
+    kinds: ['うたた寝', '二度寝', '食後の昼寝'],
     places: ['ソファで', 'こたつで', '縁側で', '芝生の上で'],
-    scenes1: ['まぶたが重くなる感覚が好きだ'],
-    scenes2: ['夢の入り口など心がおどる'],
+    scenes: ['まぶたが重くなる感覚が好きだ', '夢の入り口など心がおどる'],
     epithets: ['抗えない'],
   },
 ];
@@ -40,38 +39,59 @@ function check(name, cond, detail) {
 
 const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
 
-// 1. 初期の型: 宣言・応答・締めが題材と帰結で組み立つ
+// 1. 初期の型: 宣言・応答・締めが題材と帰結で組み立つ（節は7つ）
 {
   const lines = e.getLines();
+  check('節は7つ', lines.length === 7, String(lines.length));
   check('宣言は題材で3行', Array.isArray(lines[0]) && lines[0][0] === '諸君 私は締切が好きだ' && lines[0][2] === '諸君 私は締切が大好きだ');
-  check('群衆の応答は題材の連呼', lines[6] === '（締切！ 締切！ 締切！）');
-  check('締めは帰結', lines[7] === 'よろしい ならば徹夜だ');
-  check('声: 群衆だけ crowd', e.getVoices()[6] === 'crowd' && e.getVoices()[0] === 'speaker' && e.unitVoice(7) === 'speaker');
+  check('群衆の応答は題材の連呼', lines[5] === '（締切！ 締切！ 締切！）');
+  check('締めは帰結', lines[6] === 'よろしい ならば徹夜だ');
+  check('声: 群衆だけ crowd', e.getVoices()[5] === 'crowd' && e.getVoices()[0] === 'speaker' && e.unitVoice(6) === 'speaker');
   check('fill が meta を展開', e.fill('私は{subject}が好きで、結末は{result}') === '私は締切が好きで、結末は徹夜');
 }
 
-// 2. 可変長列挙: 時の列挙は2〜3件・重複なし、場所は2〜5件・重複なし
+// 2. 呼びかけ: 3段の問いが弱→強の順で並ぶ。asks のない題材は既定の問いを補う
+{
+  const lines = e.getLines();
+  check('呼びかけは6行（宣言＋付き従う＋問いかけ＋3段）', Array.isArray(lines[4]) && lines[4].length === 6, lines[4] && String(lines[4].length));
+  check('3段の問いが asks の順で並ぶ', lines[4][3] === DATA[0].asks[0] && lines[4][4] === DATA[0].asks[1] && lines[4][5] === DATA[0].asks[2]);
+  e.setPack('1');
+  const l2 = e.getLines();
+  check('asks なしは既定の3段を補う', l2[4].length === 6 && l2[4][3] === '更なる昼寝を望むか？' && l2[4][5] === '嵐のような二度寝を望むか？');
+  e.setPack('0');
+}
+
+// 3. 可変長列挙: 様態は4〜6件、場所は4〜7件、情景は3〜4件、いずれも重複なし
 {
   let ok = true, counts = new Set();
   for (let i = 0; i < 60; i++) {
     e.rollUnit(1);
     const v = e.slotValues()[0];
     counts.add(v.length);
-    if (!Array.isArray(v) || v.length < 2 || v.length > 3 || new Set(v).size !== v.length) ok = false;
-    if (!v.every((t) => DATA[0].times.includes(t))) ok = false;
+    if (!Array.isArray(v) || v.length < 4 || v.length > 6 || new Set(v).size !== v.length) ok = false;
+    if (!v.every((t) => DATA[0].kinds.includes(t))) ok = false;
   }
-  check('時の列挙 2〜3件・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
+  check('様態の列挙 4〜6件・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
   ok = true; counts = new Set();
   for (let i = 0; i < 60; i++) {
     e.rollUnit(2);
     const v = e.slotValues()[1];
     counts.add(v.length);
-    if (!Array.isArray(v) || v.length < 2 || v.length > 5 || new Set(v).size !== v.length) ok = false;
+    if (!Array.isArray(v) || v.length < 4 || v.length > 7 || new Set(v).size !== v.length) ok = false;
   }
-  check('場所の列挙 2〜5件・重複なし', ok, 'counts=' + [...counts].join(','));
+  check('場所の列挙 4〜7件・重複なし', ok, 'counts=' + [...counts].join(','));
+  ok = true; counts = new Set();
+  for (let i = 0; i < 60; i++) {
+    e.rollUnit(3);
+    const v = e.slotValues()[2];
+    counts.add(v.length);
+    if (!Array.isArray(v) || v.length < 3 || v.length > 4 || new Set(v).size !== v.length) ok = false;
+    if (!v.every((t) => DATA[0].scenes.includes(t))) ok = false;
+  }
+  check('情景の畳みかけ 3〜4件・重複なし・候補内', ok, 'counts=' + [...counts].join(','));
 }
 
-// 3. 共有URLの往復で列挙が保たれる
+// 4. 共有URLの往復で列挙が保たれる
 {
   e.rollAll();
   const before = JSON.stringify(e.slotValues());
@@ -81,17 +101,17 @@ const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
   check('復元後に列挙が一致', JSON.stringify(e2.slotValues()) === before);
 }
 
-// 4. 題材切替で全節が新しい題材・帰結になる（reset 方式）
+// 5. 題材切替で全節が新しい題材・帰結になる（reset 方式）
 {
   e.setPack('1');
   const lines = e.getLines();
   check('切替後の宣言', lines[0][0] === '諸君 私は昼寝が好きだ');
-  check('切替後の応答', lines[6] === '（昼寝！ 昼寝！ 昼寝！）');
-  check('切替後の締め', lines[7] === 'よろしい ならば二度寝だ');
-  check('切替後の呼びかけ', lines[5][1] === '諸君 私に付き従う家族諸君');
+  check('切替後の応答', lines[5] === '（昼寝！ 昼寝！ 昼寝！）');
+  check('切替後の締め', lines[6] === 'よろしい ならば二度寝だ');
+  check('切替後の呼びかけ', lines[4][1] === '諸君 私に付き従う家族諸君');
 }
 
-// 5. Undo で列挙も戻る
+// 6. Undo で列挙も戻る
 {
   e.setPack('0');
   e.rollUnit(2);
@@ -99,6 +119,14 @@ const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
   e.rollUnit(2);
   e.undo();
   check('Undo で列挙が戻る', JSON.stringify(e.slotValues()[1]) === mid);
+}
+
+// 7. 旧形式（times / scenes1 / scenes2）も正規化される
+{
+  const OLD = [{ name: '旧題材', result: '旧帰結', fellows: '旧仲間', times: ['甲', '乙', '丙', '丁'], places: ['場所で'], scenes1: ['情景甲が好きだ'], scenes2: ['情景乙など心がおどる'], epithets: ['地獄のような'] }];
+  const eo = createChantEngine(speechConfig(OLD, { rng: seeded(5) }));
+  const lines = eo.getLines();
+  check('旧形式でも7節が立つ', lines.length === 7 && lines[6] === 'よろしい ならば旧帰結だ');
 }
 
 console.log(failures === 0 ? '\nALL PASS' : '\n' + failures + ' FAILURES');
