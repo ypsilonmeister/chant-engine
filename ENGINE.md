@@ -1,7 +1,7 @@
 # 詠唱エンジン設計（ENGINE.md）
 
 対象: 黒棺詠唱ジェネレーター（kurohitsugi-generator）と聖買戦争 ｜ Unlimited Cart Works（unlimited-cart-works）の共通化設計。
-状態: 設計確定（2026-12-19）。Phase 1（エンジン切り出し＋同等性検証）は 2026-12-19 に完了し、`ypsilonmeister/chant-engine` に公開済み。Phase 2（黒棺の載せ替え）以降は未着手。
+状態: 設計確定（2026-12-19）。Phase 1（エンジン切り出し＋同等性検証）は 2026-12-19 に完了し、`ypsilonmeister/chant-engine` に公開済み。Phase 2（黒棺の載せ替え）も 2026-12-19 に完了。残りは Phase 3（聖買の載せ替え）以降。
 前提: 両作品とも「ビルドなし・`script` タグ読み込み・`file://` でも動く」現行方式を維持する。リポジトリと公開ページは統合しない。
 
 ## 1. 全体像
