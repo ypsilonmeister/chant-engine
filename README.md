@@ -40,4 +40,4 @@ node test/parity.js <黒棺 data.js のパス>
 
 - Phase 1（完了）: 黒棺側のロジックから engine.js を切り出し、同等性検証を作成
 - Phase 2（完了）: 黒棺本体のエンジンへの載せ替え（submodule 導入、公開ページで動作確認済み）
-- Phase 3（実施中）: 聖買戦争の載せ替え
+- Phase 3（完了）: 聖買戦争の載せ替え（submodule 導入、共有URLを獲得、公開ページで動作確認済み）
