@@ -1,9 +1,11 @@
 /**
- * chant-engine v0.10.0
+ * chant-engine v0.11.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.11.0: rollUnits(list) を追加。複数 unit を履歴1回でまとめて引き直せる
+ *   （演説の「後半シャッフル」ボタン用）。固定中の unit は対象から外れる。
  * v0.10.0: 演説アダプタの後半（呼びかけの問い／堪え続けてきた件／精鋭紹介／
  *   思い出させよう／号令）を固定文から候補の池＋抽選へ変更。endure は配列も可。
  *   池の件数と抽選数が同じ題材では従来どおりの出力になる。エンジン本体の変更はない。
@@ -392,6 +394,20 @@
       peekEdit: (ui) => state.edits[ui],
       putEdit(ui, value) { state.edits[ui] = value; },
       deleteEdit(ui) { delete state.edits[ui]; },
+
+      // 複数 unit をまとめて引き直す（履歴は1回だけ積む）。固定中の unit は除く。
+      rollUnits(list) {
+        const targets = (list || []).filter((ui) => units[ui] && !state.locks[ui]);
+        if (targets.length === 0) return false;
+        pushHistory();
+        const chain = { theme: null };
+        targets.forEach((ui) => {
+          delete state.edits[ui];
+          if (typeof units[ui].reroll === 'function') { units[ui].reroll(api); return; }
+          unitSlots(ui).forEach((s) => rollSlot(s, chain));
+        });
+        return true;
+      },
 
       rollUnit(ui) {
         if (state.locks[ui]) return false;
