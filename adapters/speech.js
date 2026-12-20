@@ -93,7 +93,7 @@
       { slots: [5], repeat: { min: 1, max: 1 } }, // 6 握り拳／堪え続けてきた件（1件を抽選）
       { slots: [] }, // 7 大帰結の連呼
       { slots: [6], repeat: { min: 3, max: 3 } }, // 8 精鋭紹介（3行を抽選）
-      { slots: [7, 9, 10, 11], repeat: [{ min: 2, max: 2 }, null, null, null] }, // 9 思い出させよう（題材2件＋定型行3種を抽選）
+      { slots: [9, 10, 11, 7], repeat: [null, null, null, { min: 2, max: 2 }] }, // 9 思い出させよう（定型行3種＋題材2件を抽選。repeat指定は末尾の枠のみ）
       { slots: [8], repeat: { min: 3, max: 3 } }, // 10 号令（3行を抽選）
     ];
 
