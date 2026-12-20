@@ -23,7 +23,8 @@
       '情け容赦のない' + row.name + 'を望むか？',
       '嵐のような' + row.result + 'を望むか？',
     ];
-    const endure = row.endure || ('だがこの日々の底で 長いこと堪え続けてきた我々に ただの' + row.name + 'ではもはや足りない！！');
+    const endureRaw = row.endure || ('だがこの日々の底で 長いこと堪え続けてきた我々に ただの' + row.name + 'ではもはや足りない！！');
+    const endure = Array.isArray(endureRaw) ? endureRaw : [endureRaw];
     const troops = row.troops || [
       '我らはわずかに数人の集まりに過ぎない',
       'だが諸君は一騎当千の古強者だと私は信仰している',
@@ -53,10 +54,9 @@
         id: String(k),
         name: row.name,
         meta: {
-          subject: row.name, result: row.result, fellows: row.fellows, asks: n.asks,
-          endure: n.endure, troops: n.troops, remind: n.remind, finale2: n.finale2,
+          subject: row.name, result: row.result, fellows: row.fellows,
         },
-        slots: [n.kinds, row.places, n.scenes, row.epithets],
+        slots: [n.kinds, row.places, n.scenes, row.epithets, n.asks, n.endure, n.troops, n.remind, n.finale2],
       };
     });
 
@@ -64,14 +64,14 @@
       { slots: [] }, // 0 宣言（固定文）
       { slots: [0, 1], repeat: [{ min: 8, max: 8 }, { min: 10, max: 10 }] }, // 1 列挙（様態＋場所・1つの流れ）
       { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap } }, // 2 情景の畳みかけ（受けの言葉の重なりを抑える）
-      { slots: [3] }, // 3 呼びかけ（形容＋3段の問い）
+      { slots: [3, 4], repeat: [null, { min: 3, max: 3 }] }, // 3 呼びかけ（形容＋問い3件を抽選）
       { slots: [], voice: 'crowd' }, // 4 群衆の応答
       { slots: [] }, // 5 締め（固定文）
-      { slots: [] }, // 6 握り拳／堪え続けてきた件
+      { slots: [5], repeat: { min: 1, max: 1 } }, // 6 握り拳／堪え続けてきた件（1件を抽選）
       { slots: [] }, // 7 大帰結の連呼
-      { slots: [] }, // 8 精鋭紹介
-      { slots: [] }, // 9 思い出させよう
-      { slots: [] }, // 10 号令
+      { slots: [6], repeat: { min: 3, max: 3 } }, // 8 精鋭紹介（3行を抽選）
+      { slots: [7], repeat: { min: 2, max: 2 } }, // 9 思い出させよう（2件を抽選）
+      { slots: [8], repeat: { min: 3, max: 3 } }, // 10 号令（3行を抽選）
     ];
 
     const config = {
@@ -85,7 +85,11 @@
       initialPack: '0',
       template(pack, values) {
         const S = pack.meta.subject, R = pack.meta.result, F = pack.meta.fellows;
-        const asks = pack.meta.asks || [];
+        const asks = Array.isArray(values[4]) ? values[4] : [values[4]];
+        const endure = Array.isArray(values[5]) ? values[5] : [values[5]];
+        const troops = Array.isArray(values[6]) ? values[6] : [values[6]];
+        const remind = Array.isArray(values[7]) ? values[7] : [values[7]];
+        const finale2 = Array.isArray(values[8]) ? values[8] : [values[8]];
         const kinds = Array.isArray(values[0]) ? values[0] : [values[0]];
         const places = Array.isArray(values[1]) ? values[1] : [values[1]];
         const scenes = Array.isArray(values[2]) ? values[2] : [values[2]];
@@ -98,14 +102,14 @@
           ['諸君 私は' + S + 'を ' + values[3] + S + 'を望んでいる', '諸君 私に付き従う' + F + '諸君', '君たちは一体 何を望んでいる？'].concat(asks),
           '『' + S + '！ ' + S + '！ ' + S + '！』',
           'よろしい ならば' + R + 'だ',
-          ['我々は渾身の力をこめて 今まさに振り下ろさんとする握り拳だ', pack.meta.endure],
+          ['我々は渾身の力をこめて 今まさに振り下ろさんとする握り拳だ'].concat(endure),
           ['大' + R + 'を！！', '一心不乱の大' + R + 'を！！'],
-          pack.meta.troops.slice(),
+          troops.slice(),
           ['我々を忘却の彼方へと追いやり 眠りこけている連中を叩き起こそう',
             '髪の毛をつかんで引きずり降ろし 眼を開けさせ思い出させよう']
-            .concat((pack.meta.remind || []).map((r) => '連中に' + r + 'を思い出させよう'))
+            .concat(remind.map((r) => '連中に' + r + 'を思い出させよう'))
             .concat(['天と地のはざまには 奴らの哲学では思いもよらない事があることを思い出させよう']),
-          pack.meta.finale2.concat(['さぁ諸君 地獄の' + R + 'を作るぞ']),
+          finale2.concat(['さぁ諸君 地獄の' + R + 'を作るぞ']),
         ];
       },
       formatCopy(lines) {
