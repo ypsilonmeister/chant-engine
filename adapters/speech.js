@@ -34,6 +34,18 @@
     return { kinds, scenes, asks, endure, troops, remind, finale2 };
   }
 
+  // 情景の受けの言葉（末尾の決まり文句）。同じ受けが1回の演説に重ならないよう、
+  // エンジンの keyOf / maxPerKey で上限を付ける（重い受けは1回まで、それ以外は2回まで）。
+  const SCENE_ENDINGS = ['とてもとても悲しいものだ', '屈辱の極みだ', '感動すら覚える', '絶頂すら覚える', '心がおどる', '胸がすく', 'もうたまらない', '最高だ', 'たまらない', '好きだ'];
+  function sceneKey(text) {
+    const t = String(text).replace(/[！!。\s]+$/, '');
+    for (const e of SCENE_ENDINGS) if (t.endsWith(e)) return e;
+    return t;
+  }
+  function sceneCap(key) {
+    return (key === 'とてもとても悲しいものだ' || key === '屈辱の極みだ') ? 1 : 2;
+  }
+
   function speechConfig(DATA, overrides) {
     const packs = DATA.map((row, k) => {
       const n = normalize(row);
@@ -51,7 +63,7 @@
     const units = [
       { slots: [] }, // 0 宣言（固定文）
       { slots: [0, 1], repeat: [{ min: 8, max: 8 }, { min: 10, max: 10 }] }, // 1 列挙（様態＋場所・1つの流れ）
-      { slots: [2], repeat: { min: 10, max: 13 } }, // 2 情景の畳みかけ
+      { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap } }, // 2 情景の畳みかけ（受けの言葉の重なりを抑える）
       { slots: [3] }, // 3 呼びかけ（形容＋3段の問い）
       { slots: [], voice: 'crowd' }, // 4 群衆の応答
       { slots: [] }, // 5 締め（固定文）

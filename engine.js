@@ -1,9 +1,12 @@
 /**
- * chant-engine v0.8.1
+ * chant-engine v0.9.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.9.0: repeat に keyOf / maxPerKey（キーごとの上限）を追加。演説の情景で
+ *   同じ受けの言葉（屈辱の極みだ等）が1回の生成に重ならないようにする。
+ *   上限は可能な範囲で守る緩い制約で、並びは従来どおり候補の定義順を保つ。
  * v0.8.1: repeat の再抽選は現在の組を半分だけ除外する（補集合への往復を防ぐ）。
  * v0.8.0: 演説の抽選数を固定幅へ（様態8／場所10／情景10〜13）。池の拡大は作品側データ。
  * v0.7.1: 演説の列挙・情景の抽選数を原文の量へ（様態7〜8／場所9〜10／情景9〜12）。
@@ -38,7 +41,7 @@
           if (!spec) return;
           const min = Math.max(1, spec.min || 2);
           const max = Math.max(min, spec.max || min);
-          repeatBySlot[slot] = { min, max };
+          repeatBySlot[slot] = { min, max, keyOf: spec.keyOf || null, maxPerKey: spec.maxPerKey != null ? spec.maxPerKey : null };
         });
       }
     });
@@ -169,8 +172,41 @@
       const avail = [];
       for (let i = 0; i < L; i++) if (!exclude.has(i)) avail.push(i);
       const chosen = [];
-      while (chosen.length < count && avail.length > 0) {
-        chosen.push(avail.splice(Math.floor(rng() * avail.length), 1)[0]);
+      if (rep.keyOf && rep.maxPerKey != null) {
+        // v0.9.0: キー上限のある枠は、池全体を「現在の組でないもの優先」で走査し、
+        // 同じキーを上限までしか選ばない。除外部を先に締めるとキーの多様性が足りず
+        // 上限を守りきれないため、除外は優先順位として扱う。上限で弾いた候補は
+        // 件数が不足する場合にだけ後から補う（緩い制約）。
+        const capOf = (item) => {
+          const key = rep.keyOf(item);
+          return typeof rep.maxPerKey === 'function' ? rep.maxPerKey(key) : rep.maxPerKey;
+        };
+        const shuffle = (arr) => {
+          const a = arr.slice();
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1));
+            const t = a[i]; a[i] = a[j]; a[j] = t;
+          }
+          return a;
+        };
+        const ordered = shuffle(avail).concat(shuffle([...exclude]));
+        const keyCount = {};
+        const skipped = [];
+        for (const idx of ordered) {
+          if (chosen.length >= count) break;
+          const key = rep.keyOf(pool[idx]);
+          if ((keyCount[key] || 0) >= capOf(pool[idx])) { skipped.push(idx); continue; }
+          keyCount[key] = (keyCount[key] || 0) + 1;
+          chosen.push(idx);
+        }
+        for (const idx of skipped) {
+          if (chosen.length >= count) break;
+          chosen.push(idx);
+        }
+      } else {
+        while (chosen.length < count && avail.length > 0) {
+          chosen.push(avail.splice(Math.floor(rng() * avail.length), 1)[0]);
+        }
       }
       if (chosen.length < count) { // 候補が少なく現在の組と重なる場合のみ、重複しない範囲で補う
         const rest = [...current].filter((i) => !chosen.includes(i));

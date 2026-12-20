@@ -132,5 +132,27 @@ const e = createChantEngine(speechConfig(DATA, { rng: seeded(7) }));
   check('旧形式でも11節が立つ', lines.length === 11 && lines[5] === 'よろしい ならば旧帰結だ');
 }
 
+// 8. 情景の受けの言葉は1回の生成で重ならない（重い受けは1回まで、それ以外は2回まで。v0.9.0）
+{
+  const ENDINGS = ['とてもとても悲しいものだ', '屈辱の極みだ', '感動すら覚える', '絶頂すら覚える', '心がおどる', '胸がすく', 'もうたまらない', '最高だ', 'たまらない', '好きだ'];
+  const keyOf = (s) => {
+    const t = String(s).replace(/[！!。\s]+$/, '');
+    for (const en of ENDINGS) if (t.endsWith(en)) return en;
+    return t;
+  };
+  let viol = 0;
+  for (let p = 0; p < DATA.length; p++) {
+    const ee = createChantEngine(speechConfig(DATA));
+    ee.setPack(String(p));
+    for (let i = 0; i < 200; i++) {
+      ee.rollUnit(2);
+      const keys = {};
+      ee.getLines()[2].forEach((s) => { const k = keyOf(s); keys[k] = (keys[k] || 0) + 1; });
+      if (Object.entries(keys).some(([k, v]) => v > ((k === 'とてもとても悲しいものだ' || k === '屈辱の極みだ') ? 1 : 2))) viol++;
+    }
+  }
+  check('受けの言葉の上限が守られる（全題材×200回）', viol === 0);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : '\n' + failures + ' FAILURES');
 process.exit(failures ? 1 : 0);
