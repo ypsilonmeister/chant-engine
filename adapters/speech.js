@@ -47,6 +47,29 @@
     return (key === 'とてもとても悲しいものだ' || key === '屈辱の極みだ') ? 1 : 2;
   }
 
+  // 思い出させよう節の定型行（題材共通の池。全パックで同じ池を引く）
+  const REMIND_OPEN1 = [
+    '我々を忘却の彼方へと追いやり 眠りこけている連中を叩き起こそう',
+    '我々を歴史の隅へ追いやり 安穏と眠る連中の耳元で鐘を鳴らそう',
+    '我々の名を忘れ去り 夢うつつで日々を過ごす連中を揺り起こそう',
+    '我々を過去のものと片づけて 眠りに落ちた連中の枕元へ立とう',
+    '我々を葬り去ったつもりで 安らかに眠る連中の夢を破ろう',
+  ];
+  const REMIND_OPEN2 = [
+    '髪の毛をつかんで引きずり降ろし 眼を開けさせ思い出させよう',
+    '襟首をつかんで引き起こし その眼を無理にでも開けさせよう',
+    '肩を掴んで激しく揺さぶり まぶたをこじ開けて思い出させよう',
+    '眠りの底から引きずり上げ 目の前の現実を直視させよう',
+    '耳を引っ張ってでも起こし 忘れたはずのものを思い出させよう',
+  ];
+  const REMIND_CLOSE = [
+    '天と地のはざまには 奴らの哲学では思いもよらない事があることを思い出させよう',
+    '世界には 奴らの教科書のどこにも載っていない事があると知らせよう',
+    '空と大地のあいだには 奴らの物差しでは測れないものがあると思い出させよう',
+    '奴らの理屈の届かない場所で 起きている事の数々を思い出させよう',
+    '天と地のはざまには 奴らの夢想だにしない真実があることを思い出させよう',
+  ];
+
   function speechConfig(DATA, overrides) {
     const packs = DATA.map((row, k) => {
       const n = normalize(row);
@@ -56,7 +79,7 @@
         meta: {
           subject: row.name, result: row.result, fellows: row.fellows,
         },
-        slots: [n.kinds, row.places, n.scenes, row.epithets, n.asks, n.endure, n.troops, n.remind, n.finale2],
+        slots: [n.kinds, row.places, n.scenes, row.epithets, n.asks, n.endure, n.troops, n.remind, n.finale2, REMIND_OPEN1, REMIND_OPEN2, REMIND_CLOSE],
       };
     });
 
@@ -70,7 +93,7 @@
       { slots: [5], repeat: { min: 1, max: 1 } }, // 6 握り拳／堪え続けてきた件（1件を抽選）
       { slots: [] }, // 7 大帰結の連呼
       { slots: [6], repeat: { min: 3, max: 3 } }, // 8 精鋭紹介（3行を抽選）
-      { slots: [7], repeat: { min: 2, max: 2 } }, // 9 思い出させよう（2件を抽選）
+      { slots: [7, 9, 10, 11], repeat: [{ min: 2, max: 2 }, null, null, null] }, // 9 思い出させよう（題材2件＋定型行3種を抽選）
       { slots: [8], repeat: { min: 3, max: 3 } }, // 10 号令（3行を抽選）
     ];
 
@@ -105,10 +128,9 @@
           ['我々は渾身の力をこめて 今まさに振り下ろさんとする握り拳だ'].concat(endure),
           ['大' + R + 'を！！', '一心不乱の大' + R + 'を！！'],
           troops.slice(),
-          ['我々を忘却の彼方へと追いやり 眠りこけている連中を叩き起こそう',
-            '髪の毛をつかんで引きずり降ろし 眼を開けさせ思い出させよう']
+          [String(values[9]), String(values[10])]
             .concat(remind.map((r) => '連中に' + r + 'を思い出させよう'))
-            .concat(['天と地のはざまには 奴らの哲学では思いもよらない事があることを思い出させよう']),
+            .concat([String(values[11])]),
           finale2.concat(['さぁ諸君 地獄の' + R + 'を作るぞ']),
         ];
       },
@@ -119,7 +141,7 @@
     return Object.assign(config, overrides || {});
   }
 
-  const api = { speechConfig };
+  const api = { speechConfig, speechPools: { REMIND_OPEN1, REMIND_OPEN2, REMIND_CLOSE } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.SpeechAdapter = api;
 })(typeof window !== 'undefined' ? window : globalThis);
