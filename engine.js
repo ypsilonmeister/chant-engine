@@ -1,9 +1,10 @@
 /**
- * chant-engine v0.13.0
+ * chant-engine v0.13.1
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.13.1: 混合パックの初期由来を素パック優先にした（プール外候補の残留防止）。
  * v0.13.0: 混合パックを複数持てるようにし（mixedPackIds）、混合の抽選プールを
  *   素パックごとに絞れる mixedPoolFor(basePackId) を追加（聖買戦争の大項目別
  *   闇鍋用）。未指定時は従来どおり全パック混合で、既存作品の挙動は不変。
@@ -63,7 +64,11 @@
 
     function initialPicks(packId) {
       if (config.initialPicks) return config.initialPicks(packId, packs);
-      const origin = isMixedId(packId) ? config.defaultOriginPack : packId;
+      // 混合の初期由来は素パック（basePackId）を優先する。プール外のパックの
+      // 候補が初期表示に残るのを防ぐため（v0.13.1）。無ければ従来どおり。
+      const origin = isMixedId(packId)
+        ? (typeof state !== 'undefined' && state && state.basePackId && packById[state.basePackId] ? state.basePackId : config.defaultOriginPack)
+        : packId;
       return Array.from({ length: slotCount }, () => ({ pack: origin, index: 0 }));
     }
     function isMixedId(id) { return mixedIds.has(id); }
