@@ -1,9 +1,11 @@
 /**
- * chant-engine v0.14.0
+ * chant-engine v0.14.1
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.14.1: 初期表示（initialMulti）でも ensureKeys を保証する。
+ *
  * v0.14.0: repeat に ensureKeys（指定キーを必ず1件含める）を追加。演説の情景で
  *   「悲しいものだ」「屈辱の極みだ」を常に入れ、定義順の整列で屈辱が必ず末尾に来るようにする。
  * v0.13.3: 聖買アダプタに shortNames（詠唱本文用の通称）を追加。
@@ -99,7 +101,23 @@
         const origin = (picks && picks[slot] && picks[slot].pack) || (isMixedId(packId) ? config.defaultOriginPack : packId);
         const len = packById[origin] ? packById[origin].slots[slot].length : 0;
         const count = Math.max(1, Math.min(repeatBySlot[slot].min, len || 1));
-        multi[slot] = Array.from({ length: count }, (_, i) => i);
+        const idxs = Array.from({ length: count }, (_, i) => i);
+        // v0.14.1: 初期表示でも ensureKeys を保証する（末尾の非保証枠から差し替える。決定的な初期状態は保つ）
+        const rep = repeatBySlot[slot];
+        if (rep.ensureKeys && rep.keyOf && packById[origin]) {
+          const pool = packById[origin].slots[slot];
+          const ensured = new Set();
+          for (const want of rep.ensureKeys) {
+            if (idxs.some((i) => rep.keyOf(pool[i]) === want)) { ensured.add(want); continue; }
+            const cand = pool.findIndex((item) => rep.keyOf(item) === want);
+            if (cand < 0) continue;
+            for (let k = idxs.length - 1; k >= 0; k--) {
+              if (!ensured.has(rep.keyOf(pool[idxs[k]]))) { idxs[k] = cand; ensured.add(want); break; }
+            }
+          }
+          idxs.sort((a, b) => a - b);
+        }
+        multi[slot] = idxs;
       }
       return multi;
     }
