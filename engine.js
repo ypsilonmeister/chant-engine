@@ -1,9 +1,11 @@
 /**
- * chant-engine v0.13.1
+ * chant-engine v0.13.2
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.13.2: 聖買アダプタに bowlPackIds を追加（麺パックの第6節英語を
+ *   'to fill my bowl.' に切替。エンジン本体の変更はない）。
  * v0.13.1: 混合パックの初期由来を素パック優先にした（プール外候補の残留防止）。
  * v0.13.0: 混合パックを複数持てるようにし（mixedPackIds）、混合の抽選プールを
  *   素パックごとに絞れる mixedPoolFor(basePackId) を追加（聖買戦争の大項目別

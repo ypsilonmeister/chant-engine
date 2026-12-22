@@ -9,6 +9,9 @@
   const LINE_SLOTS = [[0], [1, 2], [3], [4], [5], [6], [7], []]; // 行（節）→枠の対応
 
   function cartConfig(DATA, overrides) {
+    // overrides.bowlPackIds: 第6節の英語を 'to fill my bowl.' にするパックIDの配列
+    // （麺の大項目用。未指定なら全パック従来どおり 'to fill my cart.'）
+    const bowlIds = (overrides && overrides.bowlPackIds) || [];
     const packs = DATA.map((row, k) => ({
       id: String(k),
       name: row[0],
@@ -66,7 +69,7 @@
           ['I have seen over a thousand ' + d + '.', '幾たびの' + D + 'を越えて不敗'],
           ['Unknown to ' + f + ',', 'ただの一度も' + F],
           ['Nor known to ' + g + '.', 'ただの一度も' + G],
-          ['Have endured ' + h + ' to fill my cart.', '彼の者は常に独り　' + H],
+          ['Have endured ' + h + (bowlIds.includes(pack.id) ? ' to fill my bowl.' : ' to fill my cart.'), '彼の者は常に独り　' + H],
           ['Yet, these hands will never hold ' + i + '.', '故に、' + I],
           ['So as I pray, Unlimited ' + e + ' Works.', 'その体は、きっと' + n + 'で出来ていた'],
         ];
