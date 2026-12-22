@@ -44,7 +44,21 @@
     return t;
   }
   function sceneCap(key) {
-    return (key === 'とてもとても悲しいものだ' || key === '屈辱の極みだ') ? 1 : 2;
+    if (key === 'とてもとても悲しいものだ' || key === '屈辱の極みだ') return 1;
+    if (key === '好きだ') return 5; // 「好きだ」は高まる受けのあいだに戻ってくる反復句として多めに許す（v0.15.0）
+    return 2;
+  }
+
+  // 情景の並び（v0.15.0）: 高まる受けは弧の順位（整数）、「好きだ」は選ばれた組の中での
+  // 通し位置から小数キーを割り当て、受けの列全体へ均等に散らす。屈辱（9）が必ず最後尾。
+  const SCENE_RANK = { '心がおどる': 2, '胸がすく': 3, '感動すら覚える': 4, 'もうたまらない': 5, 'たまらない': 5, '最高だ': 6, '絶頂すら覚える': 7, 'とてもとても悲しいものだ': 8, '屈辱の極みだ': 9 };
+  function sceneSortKey(item, pool, chosen) {
+    const key = sceneKey(item);
+    if (key !== '好きだ') return SCENE_RANK[key] != null ? SCENE_RANK[key] : 5;
+    const src = (chosen && chosen.length) ? chosen : (pool || []);
+    const suki = src.filter((p) => sceneKey(p) === '好きだ');
+    const idx = suki.indexOf(item);
+    return 1.0 + ((idx < 0 ? 0 : idx) + 0.5) * (7.8 / Math.max(1, suki.length));
   }
 
   // 思い出させよう節の定型行（題材共通の池。全パックで同じ池を引く）
@@ -86,7 +100,7 @@
     const units = [
       { slots: [] }, // 0 宣言（固定文）
       { slots: [0, 1], repeat: [{ min: 8, max: 8 }, { min: 10, max: 10 }] }, // 1 列挙（様態＋場所・1つの流れ）
-      { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap, ensureKeys: ['とてもとても悲しいものだ', '屈辱の極みだ'] } }, // 2 情景の畳みかけ（受けの言葉の重なりを抑え、悲しい／屈辱は必ず入れて屈辱で締める）
+      { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap, ensureKeys: ['好きだ', 'とてもとても悲しいものだ', '屈辱の極みだ'], sortKey: sceneSortKey } }, // 2 情景の畳みかけ（「好きだ」の反復を挟みつつ受けが弧の順に高まり、悲しい／屈辱は必ず入れて屈辱で締める）
       { slots: [3, 4], repeat: [null, { min: 3, max: 3 }] }, // 3 呼びかけ（形容＋問い3件を抽選）
       { slots: [], voice: 'crowd' }, // 4 群衆の応答
       { slots: [] }, // 5 締め（固定文）

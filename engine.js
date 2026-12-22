@@ -1,9 +1,12 @@
 /**
- * chant-engine v0.14.1
+ * chant-engine v0.15.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.15.0: repeat に sortKey（(item, pool) => number）を追加。抽選・初期表示の整列を
+ * 定義順から差し替えられる。演説の情景で「好きだ」の反復を高まる受けの列へ散らすために使う。
+ *
  * v0.14.1: 初期表示（initialMulti）でも ensureKeys を保証する。
  *
  * v0.14.0: repeat に ensureKeys（指定キーを必ず1件含める）を追加。演説の情景で
@@ -60,7 +63,7 @@
           if (!spec) return;
           const min = Math.max(1, spec.min || 2);
           const max = Math.max(min, spec.max || min);
-          repeatBySlot[slot] = { min, max, keyOf: spec.keyOf || null, maxPerKey: spec.maxPerKey != null ? spec.maxPerKey : null, ensureKeys: Array.isArray(spec.ensureKeys) ? spec.ensureKeys : null };
+          repeatBySlot[slot] = { min, max, keyOf: spec.keyOf || null, maxPerKey: spec.maxPerKey != null ? spec.maxPerKey : null, ensureKeys: Array.isArray(spec.ensureKeys) ? spec.ensureKeys : null, sortKey: typeof spec.sortKey === 'function' ? spec.sortKey : null };
         });
       }
     });
@@ -116,6 +119,12 @@
             }
           }
           idxs.sort((a, b) => a - b);
+        }
+        // v0.15.0: sortKey があれば初期表示もその順序に整列する（第3引数は選ばれた候補の配列）
+        if (rep.sortKey && packById[origin]) {
+          const pool = packById[origin].slots[slot];
+          const chosenItems = idxs.map((i) => pool[i]);
+          idxs.sort((a, b) => (rep.sortKey(pool[a], pool, chosenItems) - rep.sortKey(pool[b], pool, chosenItems)) || (a - b));
         }
         multi[slot] = idxs;
       }
@@ -284,7 +293,11 @@
           chosen.push(rest.splice(Math.floor(rng() * rest.length), 1)[0]);
         }
       }
-      chosen.sort((a, b) => a - b); // 列挙の並びは候補の定義順に保つ
+      // 列挙の並びは候補の定義順に保つ。sortKey 指定時はその値（同値は定義順）で整列する（v0.15.0）
+      if (rep.sortKey) {
+        const chosenItems = chosen.map((i) => pool[i]);
+        chosen.sort((a, b) => (rep.sortKey(pool[a], pool, chosenItems) - rep.sortKey(pool[b], pool, chosenItems)) || (a - b));
+      } else chosen.sort((a, b) => a - b);
       state.picks[slot] = { pack: origin, index: chosen[0] };
       state.multi[slot] = chosen;
     }
