@@ -86,7 +86,7 @@
     const units = [
       { slots: [] }, // 0 宣言（固定文）
       { slots: [0, 1], repeat: [{ min: 8, max: 8 }, { min: 10, max: 10 }] }, // 1 列挙（様態＋場所・1つの流れ）
-      { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap } }, // 2 情景の畳みかけ（受けの言葉の重なりを抑える）
+      { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap, ensureKeys: ['とてもとても悲しいものだ', '屈辱の極みだ'] } }, // 2 情景の畳みかけ（受けの言葉の重なりを抑え、悲しい／屈辱は必ず入れて屈辱で締める）
       { slots: [3, 4], repeat: [null, { min: 3, max: 3 }] }, // 3 呼びかけ（形容＋問い3件を抽選）
       { slots: [], voice: 'crowd' }, // 4 群衆の応答
       { slots: [] }, // 5 締め（固定文）

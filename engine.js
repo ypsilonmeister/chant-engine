@@ -1,9 +1,11 @@
 /**
- * chant-engine v0.13.3
+ * chant-engine v0.14.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.14.0: repeat に ensureKeys（指定キーを必ず1件含める）を追加。演説の情景で
+ *   「悲しいものだ」「屈辱の極みだ」を常に入れ、定義順の整列で屈辱が必ず末尾に来るようにする。
  * v0.13.3: 聖買アダプタに shortNames（詠唱本文用の通称）を追加。
  * v0.13.2: 聖買アダプタに bowlPackIds を追加（麺パックの第6節英語を
  *   'to fill my bowl.' に切替。エンジン本体の変更はない）。
@@ -56,7 +58,7 @@
           if (!spec) return;
           const min = Math.max(1, spec.min || 2);
           const max = Math.max(min, spec.max || min);
-          repeatBySlot[slot] = { min, max, keyOf: spec.keyOf || null, maxPerKey: spec.maxPerKey != null ? spec.maxPerKey : null };
+          repeatBySlot[slot] = { min, max, keyOf: spec.keyOf || null, maxPerKey: spec.maxPerKey != null ? spec.maxPerKey : null, ensureKeys: Array.isArray(spec.ensureKeys) ? spec.ensureKeys : null };
         });
       }
     });
@@ -225,12 +227,29 @@
         const ordered = shuffle(avail).concat(shuffle([...exclude]));
         const keyCount = {};
         const skipped = [];
+        // v0.14.0: ensureKeys のキーは必ず1件含める（池に該当が無ければ何もしない）。
+        // 並びは後段で定義順に整列されるため、末尾に置きたいキーを保証すれば末尾に来る。
+        if (rep.ensureKeys) {
+          const chosenSet = new Set(chosen);
+          for (const want of rep.ensureKeys) {
+            if (chosen.length >= count) break;
+            const cands = ordered.filter((idx) => !chosenSet.has(idx) && rep.keyOf(pool[idx]) === want);
+            if (cands.length === 0) continue;
+            const pick = cands[Math.floor(rng() * cands.length)];
+            chosen.push(pick);
+            chosenSet.add(pick);
+            keyCount[want] = (keyCount[want] || 0) + 1;
+          }
+        }
+        const chosenSet2 = new Set(chosen);
         for (const idx of ordered) {
           if (chosen.length >= count) break;
+          if (chosenSet2.has(idx)) continue;
           const key = rep.keyOf(pool[idx]);
           if ((keyCount[key] || 0) >= capOf(pool[idx])) { skipped.push(idx); continue; }
           keyCount[key] = (keyCount[key] || 0) + 1;
           chosen.push(idx);
+          chosenSet2.add(idx);
         }
         for (const idx of skipped) {
           if (chosen.length >= count) break;
