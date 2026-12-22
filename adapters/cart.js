@@ -12,6 +12,10 @@
     // overrides.bowlPackIds: 第6節の英語を 'to fill my bowl.' にするパックIDの配列
     // （麺の大項目用。未指定なら全パック従来どおり 'to fill my cart.'）
     const bowlIds = (overrides && overrides.bowlPackIds) || [];
+    // overrides.shortNames: { 店名: 通称 }。詠唱本文（第1節・最終節）で店名の
+    // 代わりに通称を使う（例: ラーメン二郎→二郎）。ボタンや印の表示名は不変。
+    const shortNames = (overrides && overrides.shortNames) || {};
+    const chantName = (p) => shortNames[p.name] || p.name;
     const packs = DATA.map((row, k) => ({
       id: String(k),
       name: row[0],
@@ -30,7 +34,7 @@
             const p = api.getPack();
             api.putEdit(7, [
               'So as I pray, Unlimited ' + p.meta.en + ' Works.',
-              'その体は、きっと' + p.name + 'で出来ていた　（' + p.meta.title + '）',
+              'その体は、きっと' + chantName(p) + 'で出来ていた　（' + p.meta.title + '）',
             ]);
           },
         };
@@ -62,7 +66,7 @@
         const [g, G] = pair(values[5]);
         const [h, H] = pair(values[6]);
         const [i, I] = pair(values[7]);
-        const n = pack.name, e = pack.meta.en;
+        const n = chantName(pack), e = pack.meta.en;
         return [
           ['I am the bone of my ' + a + '.', '体は' + n + 'で出来ている'],
           [b + ' is my body, and ' + c + ' is my blood.', '血潮は' + B + 'で　心は' + C],
