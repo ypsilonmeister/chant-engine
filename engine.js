@@ -1,9 +1,12 @@
 /**
- * chant-engine v0.15.0
+ * chant-engine v0.15.1
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.15.1: 初期表示（initialMulti）でも maxPerKey の上限を守って先頭から選ぶ。
+ * 演説アダプタは高まる受けの上限を各1回に変更（同じ受けの連続・重複の解消）。
+ *
  * v0.15.0: repeat に sortKey（(item, pool) => number）を追加。抽選・初期表示の整列を
  * 定義順から差し替えられる。演説の情景で「好きだ」の反復を高まる受けの列へ散らすために使う。
  *
@@ -63,7 +66,7 @@
           if (!spec) return;
           const min = Math.max(1, spec.min || 2);
           const max = Math.max(min, spec.max || min);
-          repeatBySlot[slot] = { min, max, keyOf: spec.keyOf || null, maxPerKey: spec.maxPerKey != null ? spec.maxPerKey : null, ensureKeys: Array.isArray(spec.ensureKeys) ? spec.ensureKeys : null, sortKey: typeof spec.sortKey === 'function' ? spec.sortKey : null };
+          repeatBySlot[slot] = { min, max, keyOf: spec.keyOf || null, maxPerKey: spec.maxPerKey != null ? spec.maxPerKey : null, ensureKeys: Array.isArray(spec.ensureKeys) ? spec.ensureKeys : null, sortKey: typeof spec.sortKey === 'function' ? spec.sortKey : null, strictCap: !!spec.strictCap };
         });
       }
     });
@@ -104,7 +107,20 @@
         const origin = (picks && picks[slot] && picks[slot].pack) || (isMixedId(packId) ? config.defaultOriginPack : packId);
         const len = packById[origin] ? packById[origin].slots[slot].length : 0;
         const count = Math.max(1, Math.min(repeatBySlot[slot].min, len || 1));
-        const idxs = Array.from({ length: count }, (_, i) => i);
+        let idxs = Array.from({ length: count }, (_, i) => i);
+        // v0.15.1: keyOf/maxPerKey がある枠は、初期表示でも上限を守って先頭から選ぶ
+        const rep0 = repeatBySlot[slot];
+        if (rep0.keyOf && rep0.maxPerKey != null && packById[origin]) {
+          const pool = packById[origin].slots[slot];
+          const capOf = (item) => { const k = rep0.keyOf(item); return typeof rep0.maxPerKey === 'function' ? rep0.maxPerKey(k) : rep0.maxPerKey; };
+          const kc = {}; const picked = [];
+          for (let i = 0; i < pool.length && picked.length < count; i++) {
+            const k = rep0.keyOf(pool[i]);
+            if ((kc[k] || 0) >= capOf(pool[i])) continue;
+            kc[k] = (kc[k] || 0) + 1; picked.push(i);
+          }
+          if (picked.length >= count) idxs = picked;
+        }
         // v0.14.1: 初期表示でも ensureKeys を保証する（末尾の非保証枠から差し替える。決定的な初期状態は保つ）
         const rep = repeatBySlot[slot];
         if (rep.ensureKeys && rep.keyOf && packById[origin]) {
@@ -278,16 +294,19 @@
           chosen.push(idx);
           chosenSet2.add(idx);
         }
-        for (const idx of skipped) {
-          if (chosen.length >= count) break;
-          chosen.push(idx);
+        // strictCap の枠では上限を絶対に守り、件数が上限合計に届かなければそのまま確定する（v0.15.1）
+        if (!rep.strictCap) {
+          for (const idx of skipped) {
+            if (chosen.length >= count) break;
+            chosen.push(idx);
+          }
         }
       } else {
         while (chosen.length < count && avail.length > 0) {
           chosen.push(avail.splice(Math.floor(rng() * avail.length), 1)[0]);
         }
       }
-      if (chosen.length < count) { // 候補が少なく現在の組と重なる場合のみ、重複しない範囲で補う
+      if (chosen.length < count && !rep.strictCap) { // 候補が少なく現在の組と重なる場合のみ、重複しない範囲で補う
         const rest = [...current].filter((i) => !chosen.includes(i));
         while (chosen.length < count && rest.length > 0) {
           chosen.push(rest.splice(Math.floor(rng() * rest.length), 1)[0]);

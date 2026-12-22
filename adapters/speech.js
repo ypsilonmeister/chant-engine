@@ -44,9 +44,8 @@
     return t;
   }
   function sceneCap(key) {
-    if (key === 'とてもとても悲しいものだ' || key === '屈辱の極みだ') return 1;
     if (key === '好きだ') return 5; // 「好きだ」は高まる受けのあいだに戻ってくる反復句として多めに許す（v0.15.0）
-    return 2;
+    return 1; // 高まる受けは1回の演説に各1回まで（同じ受けが連続・重複しない。v0.15.1）
   }
 
   // 情景の並び（v0.15.0）: 高まる受けは弧の順位（整数）、「好きだ」は選ばれた組の中での
@@ -100,7 +99,7 @@
     const units = [
       { slots: [] }, // 0 宣言（固定文）
       { slots: [0, 1], repeat: [{ min: 8, max: 8 }, { min: 10, max: 10 }] }, // 1 列挙（様態＋場所・1つの流れ）
-      { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap, ensureKeys: ['好きだ', 'とてもとても悲しいものだ', '屈辱の極みだ'], sortKey: sceneSortKey } }, // 2 情景の畳みかけ（「好きだ」の反復を挟みつつ受けが弧の順に高まり、悲しい／屈辱は必ず入れて屈辱で締める）
+      { slots: [2], repeat: { min: 10, max: 13, keyOf: sceneKey, maxPerKey: sceneCap, strictCap: true, ensureKeys: ['好きだ', 'とてもとても悲しいものだ', '屈辱の極みだ'], sortKey: sceneSortKey } }, // 2 情景の畳みかけ（「好きだ」の反復を挟みつつ受けが弧の順に高まり、悲しい／屈辱は必ず入れて屈辱で締める）
       { slots: [3, 4], repeat: [null, { min: 3, max: 3 }] }, // 3 呼びかけ（形容＋問い3件を抽選）
       { slots: [], voice: 'crowd' }, // 4 群衆の応答
       { slots: [] }, // 5 締め（固定文）
