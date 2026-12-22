@@ -1,9 +1,12 @@
 /**
- * chant-engine v0.12.1
+ * chant-engine v0.13.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.13.0: 混合パックを複数持てるようにし（mixedPackIds）、混合の抽選プールを
+ *   素パックごとに絞れる mixedPoolFor(basePackId) を追加（聖買戦争の大項目別
+ *   闇鍋用）。未指定時は従来どおり全パック混合で、既存作品の挙動は不変。
  * v0.12.1: 思い出させよう節の repeat 指定の並びを修正（エンジンの repeat 配列は null 枠に先頭仕様が伝播するため、repeat 枠を末尾に置く）。
  * v0.12.0: 演説の思い出させよう節の定型行（起こす2行＋締め1行）を題材共通の池（各5件）＋抽選へ。エンジン本体の変更はない。
  * v0.11.0: rollUnits(list) を追加。複数 unit を履歴1回でまとめて引き直せる
@@ -36,6 +39,7 @@
     const historyLimit = config.historyLimit || 50;
     const editLevel = config.editLevel || 'slot'; // 'slot' | 'line'
     const mixedPackId = config.mixedPackId || null; // 混合モードを表す仮想パックID
+    const mixedIds = new Set([].concat(config.mixedPackId || [], config.mixedPackIds || [])); // 混合パックIDの集合（複数可）
     const candidateKey = config.candidateKey || ((c) => (typeof c === 'string' ? c : JSON.stringify(c)));
 
     // 可変長列挙: unit が { slots: [s], repeat: { min, max } } のとき、その枠は複数候補を保持する。
@@ -54,7 +58,7 @@
     });
     const isRepeat = (slot) => !!repeatBySlot[slot];
 
-    const isMixed = () => mixedPackId && state.packId === mixedPackId;
+    const isMixed = () => mixedIds.has(state.packId);
     const strategyOf = () => (isMixed() ? (config.mixedStrategy || 'mixed-markov') : 'single');
 
     function initialPicks(packId) {
@@ -62,7 +66,20 @@
       const origin = isMixedId(packId) ? config.defaultOriginPack : packId;
       return Array.from({ length: slotCount }, () => ({ pack: origin, index: 0 }));
     }
-    function isMixedId(id) { return mixedPackId && id === mixedPackId; }
+    function isMixedId(id) { return mixedIds.has(id); }
+
+    // 混合時の抽選プール。config.mixedPoolFor(basePackId) が pack id 配列を返せば
+    // その範囲だけから由来を選ぶ（大項目別闇鍋）。未指定・空なら全パック。
+    function mixPool() {
+      if (typeof config.mixedPoolFor === 'function') {
+        const ids = config.mixedPoolFor(state.basePackId);
+        if (Array.isArray(ids) && ids.length) {
+          const pool = ids.map((id) => packById[id]).filter(Boolean);
+          if (pool.length) return pool;
+        }
+      }
+      return packs;
+    }
 
     // 可変長列挙の初期状態: 各 repeat 枠に先頭 min 件を持たせる
     function initialMulti(packId, picks) {
@@ -147,7 +164,8 @@
     }
 
     function randomPack(except) {
-      const ids = packs.map((p) => p.id).filter((id) => id !== except);
+      const src = isMixed() ? mixPool() : packs;
+      const ids = src.map((p) => p.id).filter((id) => id !== except);
       return ids[Math.floor(rng() * ids.length)];
     }
 
@@ -238,7 +256,8 @@
         return;
       }
       if (strat === 'mixed-uniform') {
-        const origin = packs[Math.floor(rng() * packs.length)].id;
+        const pool = mixPool();
+        const origin = pool[Math.floor(rng() * pool.length)].id;
         state.picks[slot] = { pack: origin, index: pickIndex(origin, slot, current, exclude) };
         return;
       }
@@ -246,7 +265,8 @@
       const stayProb = 1 - (config.chaos == null ? 35 : config.chaos) / 100;
       let origin;
       if (config.markov === false || !chain || !chain.theme) {
-        origin = packs[Math.floor(rng() * packs.length)].id;
+        const pool = mixPool();
+        origin = pool[Math.floor(rng() * pool.length)].id;
       } else if (rng() < stayProb) {
         origin = chain.theme;
       } else {
