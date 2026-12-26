@@ -10,8 +10,15 @@
 
   function cartConfig(DATA, overrides) {
     // overrides.bowlPackIds: 第6節の英語を 'to fill my bowl.' にするパックIDの配列
-    // （麺の大項目用。未指定なら全パック従来どおり 'to fill my cart.'）
-    const bowlIds = (overrides && overrides.bowlPackIds) || [];
+    // （麺の大項目用。未指定なら既定の買い物用末尾）
+    // overrides.railPackIds: 鉄道用 'to reach my destination.'。混合時も素パックの分類で決まる。
+    const endingByPack = new Map();
+    for (const [ids, ending] of [
+      [(overrides && overrides.bowlPackIds) || [], ' to fill my bowl.'],
+      [(overrides && overrides.railPackIds) || [], ' to reach my destination.'],
+    ]) {
+      for (const id of ids) endingByPack.set(id, ending);
+    }
     // overrides.shortNames: { 店名: 通称 }。詠唱本文（第1節・最終節）で店名の
     // 代わりに通称を使う（例: ラーメン二郎→二郎）。ボタンや印の表示名は不変。
     const shortNames = (overrides && overrides.shortNames) || {};
@@ -75,7 +82,7 @@
           ['I have seen over a thousand ' + d + '.', '幾たびの' + D + 'を越えて不敗'],
           ['Unknown to ' + f + ',', 'ただの一度も' + F],
           ['Nor known to ' + g + '.', 'ただの一度も' + G],
-          ['Have endured ' + h + (bowlIds.includes(pack.id) ? ' to fill my bowl.' : ' to fill my cart.'), '彼の者は常に独り　' + H],
+          ['Have endured ' + h + (endingByPack.get(pack.id) || ' to fill my cart.'), '彼の者は常に独り　' + H],
           ['Yet, these hands will never hold ' + i + '.', '故に、' + I],
           ['So as I pray, Unlimited ' + e + ' Works.', 'その体は、きっと' + n + 'で出来ていた'],
         ];
