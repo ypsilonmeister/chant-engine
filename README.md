@@ -9,7 +9,7 @@
 | 作品 | 遊ぶ | ソース |
 |---|---|---|
 | 黒棺詠唱ジェネレーター | [黒棺を詠む](https://ypsilonmeister.github.io/kurohitsugi-generator/) | [kurohitsugi-generator](https://github.com/ypsilonmeister/kurohitsugi-generator) |
-| 聖買戦争 ｜ Unlimited Cart Works | [買い物の詠唱を作る](https://ypsilonmeister.github.io/unlimited-cart-works/) | [unlimited-cart-works](https://github.com/ypsilonmeister/unlimited-cart-works) |
+| 聖買戦争 ｜ Unlimited Cart Works（買い物・麺・鉄道） | [詠唱を作る](https://ypsilonmeister.github.io/unlimited-cart-works/) | [unlimited-cart-works](https://github.com/ypsilonmeister/unlimited-cart-works) |
 | 「諸君、私は○○が好きだ」演説ジェネレーター | [演説する](https://ypsilonmeister.github.io/daisuki-speech/) | [daisuki-speech](https://github.com/ypsilonmeister/daisuki-speech) |
 
 実装を小さく試すには、このリポジトリを手元に取得して [星待ち駅の発車案内](examples/night-train.html) をブラウザで開いてください。抽選・固定・編集・Undo・共有リンクの復元まで、サーバーもインストールも不要です。
@@ -50,6 +50,7 @@ v2 は同じ作品の候補が並び替え・改稿されても、受け取っ�
 
 ```sh
 node test/snapshot.js
+node test/cart-categories.js
 node test/speech.js
 node test/mixpool.js
 # 各作品のデータを使う場合
