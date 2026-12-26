@@ -44,6 +44,8 @@
     });
 
     const config = {
+      shareId: 'unlimited-cart',
+      validateShareEdit: v => Array.isArray(v) && v.length === 2 && v.every(t => typeof t === 'string'),
       packs,
       units,
       mixedPackId: 'yaminabe', // 全店混合（文型の店名は素の店＝直前に選んでいた店を使う）

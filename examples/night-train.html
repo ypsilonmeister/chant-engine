@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星待ち駅の発車案内 | chant-engine</title>
+<style>
+:root{font:100%/1.7 system-ui,sans-serif;color:#19302f;background:#edf2ea}
+*{box-sizing:border-box}body{max-width:34rem;margin:4vh auto;padding:1rem}main{background:#fffdf5;padding:clamp(1.2rem,5vw,2.3rem);border:2px solid #254d46;border-radius:.4rem}
+h1{line-height:1.3;font-size:1.7rem;margin:.3rem 0}p{margin:.65rem 0}button,input{font:inherit}button{padding:.4rem .75rem;border-radius:.3rem;border:1px solid #36584b;background:#fffdf5;color:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}#roll{background:#254d46;color:white}output{display:block;padding:.7rem 0;font-size:1.25rem;font-weight:bold}
+label{display:block;margin:1rem 0 .2rem}input{width:100%;padding:.3rem}.controls{display:flex;gap:.45rem;flex-wrap:wrap}small{color:#43564e}a{color:#165643}
+</style>
+<main>
+<small>CHANT ENGINE ・ オリジナルサンプル</small>
+<h1>星待ち駅の発車案内</h1>
+<p>改札を抜けるたび、行き先とおみやげが変わります。</p>
+<output id="poem" aria-live="polite"></output>
+<div class="controls"><button id="roll">次の列車</button><button id="lock" aria-pressed="false">行き先を固定</button><button id="undo">戻す</button></div>
+<label for="edit">発車案内の一行目</label>
+<input id="edit" maxlength="200"><button id="save">編集して固定</button>
+<p><button id="share">今の切符をリンクにする</button> <a id="link" hidden>この切符を開く</a></p>
+<small id="status" role="status"></small>
+</main>
+<script src="../engine.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const engine=ChantEngine.createChantEngine({
+  shareId:'night-train-demo', editLevel:'line',
+  packs:[{id:'station',name:'星待ち駅',slots:[['風見台','白露坂','十三夜岬'],['月の地図','雲の切手','星のしおり']]}],
+  template:(_,v)=>[v[0]+'行き、まもなく発車。','おみやげは'+v[1]+'。']
+});
+function display(){
+  const lines=engine.getLines();
+  $('poem').textContent=lines.join(' '); $('edit').value=lines[0];
+  $('lock').setAttribute('aria-pressed',String(engine.isLocked(0)));
+  $('lock').textContent=engine.isLocked(0)?'行き先の固定を解除':'行き先を固定';
+  $('undo').disabled=!engine.historyLength(); $('link').hidden=true; $('status').textContent='';
+}
+$('roll').onclick=()=>{engine.rollAll();display()};
+$('lock').onclick=()=>{engine.toggleLock(0);display()};
+$('save').onclick=()=>{if($('edit').value.trim())engine.setEdit(0,$('edit').value);display()};
+$('undo').onclick=()=>{engine.undo();display()};
+$('share').onclick=()=>{const url=new URL(location.href);url.hash='s='+engine.encodeSnapshot();
+  $('link').href=url.href;$('link').hidden=false;$('status').textContent='リンクには編集文も含まれます。'};
+function readLink(){
+  const token=location.hash.startsWith('#s=')?location.hash.slice(3):null;
+  const ok=token===null || engine.decodeShare(token);
+  display();if(!ok)$('status').textContent='この切符を読み込めません。現在の案内は変更していません。';
+}
+readLink();addEventListener('hashchange',readLink);
+</script>
+</html>

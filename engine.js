@@ -1,9 +1,10 @@
 /**
- * chant-engine v0.15.1
+ * chant-engine v0.16.0
  * 詠唱ジェネレーター共有コア: 状態管理 / 抽選 / 固定・再抽選 / 編集 / Undo / 共有URL。
  * ビルドなし・fetch なし・script タグ読み込み（file:// でも動く）前提。
  * ブラウザでは window.ChantEngine、Node では module.exports として使う。
  * 設計: ENGINE.md
+ * v0.16.0: 候補の実値・編集・固定を共有する v2 と、複合操作を一度で戻す batch()。
  * v0.15.1: 初期表示（initialMulti）でも maxPerKey の上限を守って先頭から選ぶ。
  * 演説アダプタは高まる受けの上限を各1回に変更（同じ受けの連続・重複の解消）。
  *
@@ -41,9 +42,25 @@
 (function (global) {
   'use strict';
 
+  // URL fragments are transferred as data, never markup. Keep decoding synchronous for file://.
+  const SHARE_LIMIT = 131072;
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function encodePayload(payload) {
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    if (4 * Math.ceil(bytes.length / 3) + 3 > SHARE_LIMIT) throw new RangeError('snapshot is too long to share');
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 4096) binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function decodePayload(text) {
+    if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new Error('invalid snapshot encoding');
+    const bytes = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  }
+
   function createChantEngine(config) {
     const packs = config.packs; // [{ id, name, meta, slots: [[候補...], ...] }]
-    const packById = {};
+    const packById = Object.create(null);
     packs.forEach((p) => { packById[p.id] = p; });
     const slotCount = packs[0].slots.length;
     const units = config.units || packs[0].slots.map((_, i) => ({ slots: [i] }));
@@ -161,14 +178,19 @@
 
     const history = [];
     function snapshot() { return JSON.stringify(state); }
+    let batchDepth = 0;
     function pushHistory() {
-      history.push(snapshot());
+      if (!batchDepth) remember(snapshot());
+    }
+    function remember(before) {
+      history.push(before);
       if (history.length > historyLimit) history.shift();
     }
 
     function poolOf(packId, slot) { return packById[packId].slots[slot]; }
     function slotValue(slot) {
       const pick = state.picks[slot];
+      if (own(pick, 'saved')) return pick.saved; // removed candidates survive until this slot is rolled
       if (isRepeat(slot)) {
         const idxs = (state.multi && state.multi[slot]) || [pick.index];
         return idxs.map((i) => poolOf(pick.pack, slot)[i]);
@@ -192,13 +214,13 @@
       const pool = poolOf(packId, slot);
       let candidates = [];
       for (let i = 0; i < pool.length; i++) {
-        if (packId === current.pack && i === current.index) continue;
+        if (!own(current, 'saved') && packId === current.pack && i === current.index) continue;
         if (excludeKeys && excludeKeys.has(candidateKey(pool[i]))) continue;
         candidates.push(i);
       }
       if (candidates.length === 0) { // 除外しすぎた場合は「現在以外」まで緩める
         for (let i = 0; i < pool.length; i++) {
-          if (packId === current.pack && i === current.index) continue;
+          if (!own(current, 'saved') && packId === current.pack && i === current.index) continue;
           candidates.push(i);
         }
       }
@@ -394,9 +416,117 @@
       return set;
     }
 
+    function readPositional(str) {
+      const m = /^v1\.([^.]+)\.(.+)$/.exec(str);
+      if (!m) return null;
+      const ids = decodeURIComponent(m[1]).split('~');
+      const [packId, basePart] = ids;
+      if (ids.length > 2 || (!isMixedId(packId) && !own(packById, packId)) ||
+          (basePart !== undefined && (!isMixedId(packId) || !own(packById, basePart)))) return null;
+      const parts = m[2].split(',');
+      if (parts.length !== slotCount) return null;
+      const multi = {}, picks = [];
+      for (let s = 0; s < parts.length; s++) {
+        const fields = parts[s].split(':');
+        const pack = fields.length === 2 ? fields[0] : (isMixedId(packId) ? config.defaultOriginPack : packId);
+        if (fields.length > 2 || !own(packById, pack)) return null;
+        const terms = fields[fields.length - 1].split('+');
+        if ((!isRepeat(s) && terms.length !== 1) || terms.some(term => !/^\d+$/.test(term))) return null;
+        const idxs = terms.map(Number);
+        if (idxs.some(i => i >= poolOf(pack, s).length)) return null;
+        if (isRepeat(s)) multi[s] = idxs;
+        picks.push({ pack, index: idxs[0] });
+      }
+      return { packId, basePackId: isMixedId(packId) ? basePart || config.defaultOriginPack || null : null,
+        picks, multi, locks: Array(units.length).fill(false), edits: {}, overrides: {} };
+    }
+
+    const record = x => x != null && typeof x === 'object' && !Array.isArray(x);
+    const text = x => typeof x === 'string';
+    const flatText = x => text(x) || (Array.isArray(x) && x.every(text));
+    const natural = x => Number.isSafeInteger(x) && x >= 0;
+
+    // Numeric pack IDs are positions in the cart/speech data. Match their stored name, never silently use another pack.
+    function resolveRef(ref) {
+      if (!Array.isArray(ref) || ref.length !== 2 || !ref.every(text)) return null;
+      if (own(packById, ref[0]) && packById[ref[0]].name === ref[1]) return ref[0];
+      const matches = packs.filter(p => p.name === ref[1]);
+      return matches.length === 1 ? matches[0].id : null;
+    }
+    function validMap(map, limit, validValue) {
+      return record(map) && Object.keys(map).every(k =>
+        /^(0|[1-9]\d*)$/.test(k) && Number(k) < limit && validValue(map[k], Number(k)));
+    }
+    // Removed records are accepted only with the same JSON structure as some current candidate.
+    function sameShape(x, sample, depth = 0) {
+      if (depth > 24 || x === null || sample === null) return x === sample;
+      if (Array.isArray(sample)) return Array.isArray(x) && x.length === sample.length &&
+        x.every((item, i) => sameShape(item, sample[i], depth + 1));
+      if (!record(sample)) return typeof x === typeof sample;
+      return record(x) && Object.keys(x).length === Object.keys(sample).length &&
+        Object.keys(sample).every(k => own(x, k) && sameShape(x[k], sample[k], depth + 1));
+    }
+    function readSnapshot(data) {
+      if (!record(data) || data.app !== (config.shareId || '') || !Array.isArray(data.slots) ||
+          data.slots.length !== slotCount || !Array.isArray(data.locks) || data.locks.length !== units.length ||
+          !data.locks.every(v => typeof v === 'boolean')) return null;
+      const mixed = typeof data.pack === 'string' && isMixedId(data.pack);
+      const packId = mixed ? data.pack : resolveRef(data.pack);
+      const basePackId = data.base === null ? null : resolveRef(data.base);
+      if (packId == null || (data.base !== null && (!mixed || basePackId == null))) return null;
+      // Reset-on-switch apps cannot retain other origins. Reroll-on-switch apps (black coffin)
+      // legitimately carry locked slots from other packs, even when no longer in mixed mode.
+      const originIds = mixed && config.onPackSwitch !== 'reroll' && typeof config.mixedPoolFor === 'function'
+        ? config.mixedPoolFor(basePackId) : null;
+      const picks = [], multi = {};
+      for (let s = 0; s < slotCount; s++) {
+        const entry = data.slots[s];
+        if (!Array.isArray(entry) || entry.length !== 3) return null;
+        const [ref, indices, value] = entry, pack = resolveRef(ref);
+        if (pack == null || (!mixed && config.onPackSwitch !== 'reroll' && pack !== packId) ||
+            (Array.isArray(originIds) && originIds.length && !originIds.includes(pack))) return null;
+        const pool = poolOf(pack, s), many = isRepeat(s);
+        const values = many ? value : [value], hints = many ? indices : [indices];
+        if (!Array.isArray(values) || !Array.isArray(hints) || !values.length ||
+            hints.length !== values.length || !hints.every(natural) || !pool.length) return null;
+        let removed = false;
+        const idxs = [];
+        for (let i = 0; i < values.length; i++) {
+          const v = values[i], serialized = JSON.stringify(v), hinted = hints[i];
+          const matches = candidate => candidate === v || (typeof v === 'object' && JSON.stringify(candidate) === serialized);
+          const index = hinted < pool.length && matches(pool[hinted]) ? hinted : pool.findIndex(matches);
+          if (index < 0) {
+            if (!pool.some(sample => sameShape(v, sample))) return null;
+            removed = true;
+          }
+          idxs.push(index);
+        }
+        // Fallback is a historical candidate, not a user's edit/lock. Any subsequent reroll replaces the pick.
+        const pick = { pack, index: idxs[0] < 0 ? 0 : idxs[0] };
+        if (removed) pick.saved = value;
+        if (many) multi[s] = idxs.map(i => i < 0 ? 0 : i);
+        picks.push(pick);
+      }
+      const editOK = config.validateShareEdit || flatText;
+      if (!validMap(data.edits, units.length, editOK) ||
+          !validMap(data.overrides, slotCount, (val, s) => {
+            const pool = poolOf(picks[s].pack, s);
+            const vals = isRepeat(s) ? val : [val];
+            return Array.isArray(vals) && vals.length > 0 && vals.every(item => pool.some(sample => sameShape(item, sample)));
+          })) return null;
+      const pack = packById[basePackId || packId], currentMeta = pack && pack.meta || null;
+      const next = { packId, basePackId, picks, multi, locks: data.locks, edits: data.edits, overrides: data.overrides };
+      if (!sameShape(data.meta, currentMeta)) return null;
+      if (JSON.stringify(data.meta) !== JSON.stringify(currentMeta)) next.savedMeta = data.meta;
+      return next;
+    }
+
     const api = {
       getState: () => JSON.parse(snapshot()),
-      getPack: () => (isMixed() && state.basePackId ? packById[state.basePackId] : packById[state.packId]) || null,
+      getPack: () => {
+        const pack = packById[isMixed() && state.basePackId ? state.basePackId : state.packId] || null;
+        return pack && own(state, 'savedMeta') ? Object.assign({}, pack, { meta: state.savedMeta }) : pack;
+      },
       isMixed: () => isMixed(),
       slotValue, slotValues,
       historyLength: () => history.length,
@@ -404,6 +534,7 @@
       setPack(packId) {
         if (!isMixedId(packId) && !packById[packId]) throw new Error('unknown pack: ' + packId);
         pushHistory();
+        delete state.savedMeta;
         if (isMixedId(packId)) {
           // 混合へ入るときは、直前の実パックを文型の素として保持する
           state.basePackId = isMixed() ? state.basePackId : (state.packId || config.defaultOriginPack);
@@ -439,6 +570,23 @@
         state.overrides = {};
       },
 
+      // Group synchronous state changes into one undo step. Nested failures roll back to their own entry point.
+      batch(fn) {
+        if (typeof fn !== 'function' || fn.constructor.name === 'AsyncFunction') throw new TypeError('batch requires a synchronous function');
+        const before = snapshot();
+        batchDepth++;
+        try {
+          const result = fn();
+          if (result && typeof result.then === 'function') throw new TypeError('batch cannot await a promise');
+          if (batchDepth === 1 && snapshot() !== before) remember(before);
+          return result;
+        } catch (err) {
+          state = JSON.parse(before);
+          throw err;
+        } finally {
+          batchDepth--;
+        }
+      },
       pushHistory,
       setOption(key, value) { config[key] = value; },
       setOverride(slot, value) { state.overrides[slot] = value; },
@@ -448,6 +596,7 @@
       // 語の並びから状態を復元する（共有URLの復元など、作品側の形式に合わせるための口）
       setSlotValues(packId, values, origins) {
         if (!isMixedId(packId) && !packById[packId]) return false;
+        delete state.savedMeta;
         state.packId = packId;
         state.basePackId = isMixedId(packId) ? (state.basePackId || config.defaultOriginPack || null) : null;
         state.locks = Array(units.length).fill(false);
@@ -576,6 +725,7 @@
 
       reset() {
         pushHistory();
+        delete state.savedMeta;
         state.picks = initialPicks(state.packId);
         state.multi = initialMulti(state.packId, state.picks);
         state.locks = Array(units.length).fill(false);
@@ -584,6 +734,7 @@
       },
 
       undo() {
+        if (batchDepth) return false; // history is committed only at the outer boundary
         const prev = history.pop();
         if (!prev) return false;
         state = JSON.parse(prev);
@@ -616,38 +767,31 @@
         const idPart = isMixed() && state.basePackId ? state.packId + '~' + state.basePackId : state.packId;
         return 'v1.' + encodeURIComponent(idPart) + '.' + picks;
       },
-      decodeShare(str) {
-        const m = /^v1\.([^.]+)\.(.+)$/.exec(str || '');
-        if (!m) return false;
-        const [packId, basePart] = decodeURIComponent(m[1]).split('~');
-        if (!isMixedId(packId) && !packById[packId]) return false;
-        const parts = m[2].split(',');
-        if (parts.length !== slotCount) return false;
-        const multi = {};
-        const picks = parts.map((part, s) => {
-          const [a, b] = part.split(':');
-          const pack = b === undefined ? (isMixedId(packId) ? config.defaultOriginPack : packId) : a;
-          const body = b === undefined ? a : b;
-          const idxs = body.split('+').map((x) => parseInt(x, 10));
-          if (isRepeat(s)) { multi[s] = idxs; return { pack, index: idxs[0] }; }
-          if (idxs.length !== 1) return { pack, index: NaN };
-          return { pack, index: idxs[0] };
+      // v2 carries real candidate values too. The short, positional v1 writer above is intentionally unchanged.
+      encodeSnapshot() {
+        const packRef = id => [id, packById[id].name];
+        return 'v2.' + encodePayload({
+          app: config.shareId || '', pack: isMixed() ? state.packId : packRef(state.packId),
+          base: state.basePackId == null ? null : packRef(state.basePackId),
+          meta: (api.getPack() && api.getPack().meta) || null,
+          slots: state.picks.map((pick, s) => [
+            packRef(pick.pack), isRepeat(s) ? state.multi[s] || [pick.index] : pick.index, slotValue(s),
+          ]),
+          locks: state.locks, edits: state.edits, overrides: state.overrides,
         });
-        // 枠ごとにプール長が違うため、厳密チェックは枠位置で行う
-        for (let s = 0; s < slotCount; s++) {
-          if (!packById[picks[s].pack]) return false;
-          const idxs = isRepeat(s) ? (multi[s] || []) : [picks[s].index];
-          if (idxs.length === 0 || idxs.some((i) => !(i >= 0 && i < poolOf(picks[s].pack, s).length))) return false;
+      },
+      decodeShare(str) {
+        if (typeof str !== 'string' || str.length > SHARE_LIMIT) return false;
+        try {
+          const next = str.startsWith('v2.') ? readSnapshot(decodePayload(str.slice(3))) : readPositional(str);
+          if (!next) return false;
+          pushHistory();
+          state = next;
+          return true;
+        } catch (_) {
+          // Bad URI escapes, UTF-8, JSON or shape: do not alter the current poem or Undo.
+          return false;
         }
-        pushHistory();
-        state.packId = packId;
-        state.basePackId = isMixedId(packId) ? (basePart && packById[basePart] ? basePart : (config.defaultOriginPack || null)) : null;
-        state.picks = picks;
-        state.multi = multi;
-        state.locks = Array(units.length).fill(false);
-        state.edits = {};
-        state.overrides = {};
-        return true;
       },
 
       // パック meta の変数展開: '{subject}' などを現在のパック（混合時は素のパック）の meta / name / id で置換する
@@ -664,7 +808,7 @@
     return api;
   }
 
-  const ChantEngine = { createChantEngine, version: '0.8.1' };
+  const ChantEngine = { createChantEngine, version: '0.16.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = ChantEngine;
   global.ChantEngine = ChantEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

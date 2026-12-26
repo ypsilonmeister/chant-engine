@@ -111,6 +111,7 @@
     ];
 
     const config = {
+      shareId: 'daisuki-speech',
       packs,
       units,
       rollPolicy: 'all',
