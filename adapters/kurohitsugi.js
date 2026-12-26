@@ -19,6 +19,8 @@
     const initialWords = ['過労', '査定', '定時', '物価', '目減り', '紙', '急騰', '反発', '市場価値', '昇給'];
 
     const config = {
+      shareId: 'kurohitsugi',
+      validateShareEdit: v => typeof v === 'string',
       packs,
       units: SLOT_META.map((m) => ({ slots: [m.id], label: m.label, hint: m.hint })),
       mixedPackId: 'yaminabe',
